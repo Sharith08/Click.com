@@ -7,6 +7,7 @@ const API_BASE_URL =
 // CONFIGURACIÓN DEL MÓDULO DE GASTOS
 const EXPENSE_CONFIG = {
   iconBasePath: "./icons/",
+  productsApiUrl: `${API_BASE_URL}/api/products`,
 
   icons: {
     logo: "logo.png",
@@ -32,6 +33,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupLogout();
   setupMobileMenu();
   setupExpenseForm(); // Configura el formulario de gastos
+  setupInventoryProductSelector();
 });
 
 function applyIcons() {
@@ -105,17 +107,141 @@ function setupExpenseForm() {
 // OBTENER DATOS DEL FORMULARIO
 function getExpenseData(form) {
   const formData = new FormData(form);
-
-  // Obtiene la cantidad como string
   const quantityValue = String(formData.get("quantity") || "").trim();
 
   return {
+    productId: String(formData.get("productId") || "").trim(),
     product: String(formData.get("product") || "").trim(),
     description: String(formData.get("description") || "").trim(),
     category: String(formData.get("category") || "").trim(),
     quantity: quantityValue ? Number(quantityValue) : null,
     amount: Number(formData.get("amount") || 0),
   };
+}
+
+let inventoryProductsCache = [];
+
+async function setupInventoryProductSelector() {
+  const productInput = document.getElementById("product");
+  const productIdInput = document.getElementById("product-id");
+  const suggestionsBox = document.getElementById("product-suggestions");
+  const descriptionInput = document.getElementById("description");
+  const categorySelect = document.getElementById("category");
+  const amountInput = document.getElementById("amount");
+
+  if (!productInput || !productIdInput || !suggestionsBox) return;
+
+  try {
+    const response = await fetch(EXPENSE_CONFIG.productsApiUrl, {
+      headers: { Accept: "application/json" },
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "No se pudo cargar el inventario");
+    }
+
+    inventoryProductsCache = Array.isArray(data) ? data : [];
+  } catch (error) {
+    console.error("ERROR CARGAR PRODUCTOS INVENTARIO:", error);
+  }
+
+  productInput.addEventListener("input", () => {
+    const query = productInput.value.trim().toLowerCase();
+
+    if (!query) {
+      productIdInput.value = "";
+      renderProductSuggestions([]);
+      return;
+    }
+
+    const filtered = inventoryProductsCache.filter((product) =>
+      product.name.toLowerCase().includes(query) ||
+      product.id.toLowerCase().includes(query) ||
+      product.category.toLowerCase().includes(query)
+    );
+
+    productIdInput.value = "";
+    renderProductSuggestions(filtered, query);
+  });
+
+  productInput.addEventListener("focus", () => {
+    const query = productInput.value.trim().toLowerCase();
+    const filtered = query
+      ? inventoryProductsCache.filter((product) =>
+        product.name.toLowerCase().includes(query) ||
+        product.id.toLowerCase().includes(query) ||
+        product.category.toLowerCase().includes(query)
+      )
+      : inventoryProductsCache.slice(0, 6);
+
+    renderProductSuggestions(filtered, query);
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".product-picker")) {
+      suggestionsBox.hidden = true;
+    }
+  });
+
+  function renderProductSuggestions(products, query = "") {
+    const manualItem = `
+      <div class="product-suggestions__manual" data-manual-option="true">
+        Gasto manual (sin producto)
+      </div>
+    `;
+
+    if (!products.length) {
+      suggestionsBox.innerHTML = `
+        ${manualItem}
+        <div class="product-suggestions__empty">No se encontraron productos del inventario.</div>
+      `;
+      suggestionsBox.hidden = false;
+    } else {
+      suggestionsBox.innerHTML = `
+        ${manualItem}
+        ${products.map((product) => `
+          <div class="product-suggestions__item" data-product-id="${escapeHtml(product.id)}">
+            <div class="product-suggestions__title">
+              <span class="product-suggestions__name">${escapeHtml(product.name)}</span>
+              <span class="product-suggestions__price">${formatCurrency(product.cost)}</span>
+            </div>
+            <div class="product-suggestions__meta">
+              <span>${escapeHtml(product.id)} • ${escapeHtml(product.category)}</span>
+              <span class="product-suggestions__stock">Stock: ${Number(product.stock)}</span>
+            </div>
+          </div>
+        `).join("")}
+      `;
+      suggestionsBox.hidden = false;
+    }
+
+    suggestionsBox.querySelector("[data-manual-option='true']")?.addEventListener("click", () => {
+      productIdInput.value = "";
+      categorySelect.value = "";
+      descriptionInput.value = "";
+      amountInput.value = "";
+      suggestionsBox.hidden = true;
+    });
+
+    suggestionsBox.querySelectorAll("[data-product-id]").forEach((item) => {
+      item.addEventListener("click", () => {
+        const productId = item.dataset.productId;
+        const product = inventoryProductsCache.find((entry) => entry.id === productId);
+
+        if (!product) return;
+
+        productIdInput.value = product.id;
+        productInput.value = product.name;
+        descriptionInput.value = product.name;
+        categorySelect.value = "Inventario";
+        amountInput.value = Number(product.cost) || 0;
+
+        suggestionsBox.hidden = true;
+      });
+    });
+  }
 }
 
 // VALIDACIÓN DE DATOS
@@ -128,7 +254,7 @@ function isValidExpense(expense) {
     expense.category &&
     expense.amount > 0;
 
-    // Validación de cantidad
+  // Validación de cantidad
   const hasValidQuantity =
     expense.quantity === null ||
     (Number.isInteger(expense.quantity) && expense.quantity > 0);
@@ -194,6 +320,24 @@ function showSuccessModal() {
   if (!modal) return;
 
   modal.hidden = false;
+}
+
+function formatCurrency(value) {
+  return new Intl.NumberFormat("es-CO", {
+    style: "currency",
+    currency: "COP",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(Number(value) || 0);
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 // MENÚ RESPONSIVE (MOBILE)

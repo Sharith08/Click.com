@@ -10,8 +10,27 @@ const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const admin = require('firebase-admin');
+const nodemailer = require('nodemailer');
+const isEmail = require('validator/lib/isEmail');
+const { parsePhoneNumberFromString } = require('libphonenumber-js');
 
 const app = express();
+
+const mailTransporter =
+    process.env.SMTP_HOST &&
+        process.env.SMTP_PORT &&
+        process.env.SMTP_USER &&
+        process.env.SMTP_PASS
+        ? nodemailer.createTransport({
+            host: process.env.SMTP_HOST,
+            port: Number(process.env.SMTP_PORT),
+            secure: String(process.env.SMTP_SECURE).toLowerCase() === 'true',
+            auth: {
+                user: process.env.SMTP_USER,
+                pass: process.env.SMTP_PASS,
+            },
+        })
+        : null;
 
 if (
     process.env.FIREBASE_PROJECT_ID &&
@@ -274,6 +293,113 @@ app.get('/existe-usuario', async (req, res) => {
     }
 });
 
+app.get('/api/notifications/config', async (req, res) => {
+    try {
+        const config = await getNotificationConfig();
+
+        res.json({
+            email: config?.email_activo || false,
+            sms: config?.sms_activo || false,
+            emailAddress: config?.correo_destino || '',
+            smsNumber: config?.telefono_destino || '',
+            outStock: config?.alerta_agotado || false,
+            criticalStock: config?.alerta_critico || false,
+            lowStock: config?.alerta_bajo || false,
+        });
+    } catch (err) {
+        console.error('ERROR OBTENER CONFIG NOTIFICACIONES:', err);
+        res.status(500).json({ message: 'No se pudo cargar la configuración de notificaciones' });
+    }
+});
+
+app.post('/api/notifications/config', async (req, res) => {
+    try {
+        const {
+            email,
+            sms,
+            emailAddress,
+            smsNumber,
+            outStock,
+            criticalStock,
+            lowStock,
+        } = req.body;
+
+        const emailEnabled = Boolean(email);
+        const smsEnabled = Boolean(sms);
+        const normalizedEmail = String(emailAddress || '').trim();
+        const normalizedPhone = String(smsNumber || '').trim();
+
+        if (!emailEnabled && !smsEnabled) {
+            return res.status(400).json({
+                message: 'Debes activar al menos un canal de notificación',
+            });
+        }
+
+        if (!outStock && !criticalStock && !lowStock) {
+            return res.status(400).json({
+                message: 'Debes activar al menos un tipo de alerta',
+            });
+        }
+
+        if (emailEnabled && !isEmail(normalizedEmail)) {
+            return res.status(400).json({
+                message: 'El correo electrónico no es válido',
+            });
+        }
+
+        const validPhone = smsEnabled ? normalizeNotificationPhone(normalizedPhone) : null;
+
+        if (smsEnabled && !validPhone) {
+            return res.status(400).json({
+                message: 'El número celular no es válido. Usa un número real de Colombia o internacional',
+            });
+        }
+
+        const now = getBogotaDateTime();
+
+        await db.execute(
+            `INSERT INTO configuracion_notificaciones (
+                id,
+                email_activo,
+                sms_activo,
+                correo_destino,
+                telefono_destino,
+                alerta_agotado,
+                alerta_critico,
+                alerta_bajo,
+                created_at,
+                updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                email_activo = VALUES(email_activo),
+                sms_activo = VALUES(sms_activo),
+                correo_destino = VALUES(correo_destino),
+                telefono_destino = VALUES(telefono_destino),
+                alerta_agotado = VALUES(alerta_agotado),
+                alerta_critico = VALUES(alerta_critico),
+                alerta_bajo = VALUES(alerta_bajo),
+                updated_at = VALUES(updated_at)`,
+            [
+                1,
+                emailEnabled ? 1 : 0,
+                smsEnabled ? 1 : 0,
+                emailEnabled ? normalizedEmail : null,
+                smsEnabled ? validPhone : null,
+                outStock ? 1 : 0,
+                criticalStock ? 1 : 0,
+                lowStock ? 1 : 0,
+                now,
+                now,
+            ]
+        );
+
+        res.json({ message: 'Configuración guardada correctamente' });
+    } catch (err) {
+        console.error('ERROR GUARDAR CONFIG NOTIFICACIONES:', err);
+        res.status(500).json({ message: 'No se pudo guardar la configuración de notificaciones' });
+    }
+});
+
 //Genera fecha y hora en zona Bogotá para registrar en la BD
 function getBogotaDateTime() {
     const parts = new Intl.DateTimeFormat('en-CA', {
@@ -337,10 +463,198 @@ function getDashboardRanges() {
     };
 }
 
+function normalizeNotificationPhone(phone) {
+    if (!phone) return null;
+
+    const parsed = parsePhoneNumberFromString(String(phone), 'CO');
+
+    if (!parsed || !parsed.isValid()) {
+        return null;
+    }
+
+    return parsed.number;
+}
+
+function getLowStockOffset() {
+    const offset = Number(process.env.LOW_STOCK_OFFSET || 3);
+    return Number.isInteger(offset) && offset >= 1 ? offset : 3;
+}
+
+function getStockAlertLevel(stock, minStock) {
+    const numericStock = Number(stock);
+    const numericMinStock = Number(minStock);
+
+    if (numericStock <= 0) return 'agotado';
+    if (numericStock <= numericMinStock) return 'critico';
+    return 'normal';
+}
+
+function getAlertSeverity(level) {
+    const map = {
+        normal: 0,
+        bajo: 1,
+        critico: 2,
+        agotado: 3,
+    };
+
+    return map[level] || 0;
+}
+
+function getAlertLabel(level) {
+    const map = {
+        bajo: 'Stock bajo',
+        critico: 'Stock crítico',
+        agotado: 'Producto agotado',
+    };
+
+    return map[level] || 'Alerta de stock';
+}
+
+function isAlertEnabled(config, level) {
+    if (!config) return false;
+
+    if (level === 'agotado') return Boolean(config.alerta_agotado);
+    if (level === 'critico') return Boolean(config.alerta_critico);
+    if (level === 'bajo') return Boolean(config.alerta_bajo);
+
+    return false;
+}
+
+async function getNotificationConfig() {
+    const [rows] = await db.execute(
+        `SELECT
+            id,
+            email_activo,
+            sms_activo,
+            correo_destino,
+            telefono_destino,
+            alerta_agotado,
+            alerta_critico,
+            alerta_bajo
+         FROM configuracion_notificaciones
+         WHERE id = 1
+         LIMIT 1`
+    );
+
+    if (!rows.length) return null;
+
+    const row = rows[0];
+
+    return {
+        email_activo: Boolean(row.email_activo),
+        sms_activo: Boolean(row.sms_activo),
+        correo_destino: row.correo_destino,
+        telefono_destino: row.telefono_destino,
+        alerta_agotado: Boolean(row.alerta_agotado),
+        alerta_critico: Boolean(row.alerta_critico),
+        alerta_bajo: Boolean(row.alerta_bajo),
+    };
+}
+
+async function sendEmailAlert(to, subject, html) {
+    if (!mailTransporter) {
+        console.warn('SMTP no configurado. No se envió correo.');
+        return;
+    }
+
+    await mailTransporter.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+        to,
+        subject,
+        html,
+    });
+}
+
+async function sendSmsAlert(to, body) {
+    console.warn('SMS no implementado todavía. Destino:', to, 'Mensaje:', body);
+}
+
+async function updateAlertState(productId, level) {
+    const now = getBogotaDateTime();
+
+    await db.execute(
+        `INSERT INTO estado_alertas_stock (producto_id, nivel_actual, updated_at)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+         nivel_actual = VALUES(nivel_actual),
+         updated_at = VALUES(updated_at)`,
+        [productId, level, now]
+    );
+}
+
+async function processStockNotificationsByProductId(productId) {
+    const [[product]] = await db.execute(
+        `SELECT id, nombre, categoria, stock, stock_minimo
+         FROM inventario
+         WHERE id = ?
+         LIMIT 1`,
+        [productId]
+    );
+
+    if (!product) return;
+
+    const currentLevel = getStockAlertLevel(product.stock, product.stock_minimo);
+
+    const [[stateRow]] = await db.execute(
+        `SELECT nivel_actual
+         FROM estado_alertas_stock
+         WHERE producto_id = ?
+         LIMIT 1`,
+        [productId]
+    );
+
+    const previousLevel = stateRow?.nivel_actual || 'normal';
+
+    await updateAlertState(productId, currentLevel);
+
+    if (currentLevel === 'normal') return;
+
+    const currentSeverity = getAlertSeverity(currentLevel);
+    const previousSeverity = getAlertSeverity(previousLevel);
+
+    if (currentSeverity <= previousSeverity) {
+        return;
+    }
+
+    const config = await getNotificationConfig();
+
+    if (!config || !isAlertEnabled(config, currentLevel)) {
+        return;
+    }
+
+    const subject = `${getAlertLabel(currentLevel)} - ${product.nombre}`;
+    const html = `
+        <div style="font-family: Arial, sans-serif; color: #1f2937;">
+            <h2>${getAlertLabel(currentLevel)}</h2>
+            <p><strong>Producto:</strong> ${product.nombre}</p>
+            <p><strong>ID:</strong> ${product.id}</p>
+            <p><strong>Categoría:</strong> ${product.categoria}</p>
+            <p><strong>Stock actual:</strong> ${product.stock}</p>
+            <p><strong>Stock mínimo:</strong> ${product.stock_minimo}</p>
+        </div>
+    `;
+    const smsBody = `${getAlertLabel(currentLevel)}: ${product.nombre} (${product.id}) tiene stock ${product.stock}.`;
+
+    const tasks = [];
+
+    if (config.email_activo && config.correo_destino) {
+        tasks.push(sendEmailAlert(config.correo_destino, subject, html));
+    }
+
+    if (config.sms_activo && config.telefono_destino) {
+        tasks.push(sendSmsAlert(config.telefono_destino, smsBody));
+    }
+
+    await Promise.allSettled(tasks);
+}
+
 // REGISTRAR VENTA (Guarda ventas en la BD)
 app.post('/api/sales', async (req, res) => {
+    const connection = await db.getConnection();
+
     try {
         const {
+            productId,
             product,
             saleType,
             description,
@@ -349,21 +663,18 @@ app.post('/api/sales', async (req, res) => {
             paymentMethod
         } = req.body;
 
-        //Validación básica de campos obligatorios
         if (!saleType || !description || !amount || !paymentMethod) {
             return res.status(400).json({
                 message: 'Tipo de venta, descripción, monto y medio de pago son obligatorios',
             });
         }
 
-        //Conversión a números
         const numericAmount = Number(amount);
         const numericQuantity =
             quantity === null || quantity === undefined || quantity === ''
                 ? null
                 : Number(quantity);
 
-        //Validación de montos y cantidades
         if (Number.isNaN(numericAmount) || numericAmount <= 0) {
             return res.status(400).json({
                 message: 'El monto debe ser mayor a 0',
@@ -379,41 +690,101 @@ app.post('/api/sales', async (req, res) => {
             });
         }
 
-        //Fecha actual
+        let inventoryProduct = null;
+
+        await connection.beginTransaction();
+
+        if (productId) {
+            if (numericQuantity === null) {
+                await connection.rollback();
+                return res.status(400).json({
+                    message: 'La cantidad es obligatoria cuando vendes un producto del inventario',
+                });
+            }
+
+            const [[productRow]] = await connection.execute(
+                `SELECT id, nombre, stock, precio_venta
+                FROM inventario
+                WHERE id = ?
+                LIMIT 1`,
+                [productId]
+            );
+
+            if (!productRow) {
+                await connection.rollback();
+                return res.status(404).json({
+                    message: 'Producto de inventario no encontrado',
+                });
+            }
+
+            if (Number(productRow.stock) < numericQuantity) {
+                await connection.rollback();
+                return res.status(400).json({
+                    message: `Stock insuficiente. Disponible: ${productRow.stock}`,
+                });
+            }
+
+            inventoryProduct = productRow;
+        }
+
+        const finalAmount = inventoryProduct
+            ? Number(inventoryProduct.precio_venta) * numericQuantity
+            : numericAmount;
+
         const createdAt = getBogotaDateTime();
 
-        //Inserta en tabla ventas
-        const [result] = await db.execute(
-            `INSERT INTO ventas 
-             (producto, tipo_venta, descripcion, cantidad, monto, medio_pago, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        const [result] = await connection.execute(
+            `INSERT INTO ventas
+            (producto_id, producto, tipo_venta, descripcion, cantidad, monto, medio_pago, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [
-                product || null,
+                productId || null,
+                inventoryProduct ? inventoryProduct.nombre : (product || null),
                 saleType,
                 description,
                 numericQuantity,
-                numericAmount,
+                finalAmount,
                 paymentMethod,
                 createdAt,
             ]
         );
 
-        //Back responde al front
+        if (inventoryProduct) {
+            await connection.execute(
+                `UPDATE inventario
+                 SET stock = stock - ?
+                 WHERE id = ?`,
+                [numericQuantity, productId]
+            );
+        }
+
+        await connection.commit();
+
+        if (inventoryProduct) {
+            await processStockNotificationsByProductId(productId);
+        }
+
         res.status(201).json({
             message: 'Venta registrada correctamente',
             id: result.insertId,
         });
 
     } catch (err) {
+        await connection.rollback();
         console.error('ERROR REGISTRAR VENTA:', err);
         res.status(500).json({ message: err.message });
+    } finally {
+        connection.release();
     }
 });
 
 // REGISTRAR GASTO
 app.post('/api/expenses', async (req, res) => {
+    const connection = await db.getConnection();
+
     try {
         const {
+            productId,
             product,
             description,
             category,
@@ -421,7 +792,6 @@ app.post('/api/expenses', async (req, res) => {
             amount
         } = req.body;
 
-        //Validación básica
         if (!description || !category || !amount) {
             return res.status(400).json({
                 message: 'Descripción, categoría y monto son obligatorios',
@@ -431,14 +801,12 @@ app.post('/api/expenses', async (req, res) => {
         const normalizedCategory = category.trim().toLowerCase();
         const isInventoryExpense = normalizedCategory === 'inventario';
 
-        //Conversión a números
         const numericAmount = Number(amount);
         const numericQuantity =
             quantity === null || quantity === undefined || quantity === ''
                 ? null
                 : Number(quantity);
 
-        //Validación de montos y cantidades
         if (Number.isNaN(numericAmount) || numericAmount <= 0) {
             return res.status(400).json({
                 message: 'El monto debe ser mayor a 0',
@@ -460,7 +828,6 @@ app.post('/api/expenses', async (req, res) => {
             });
         }
 
-        //Si es inventario, calcula total = cantidad * valor unitario
         const unitAmount = isInventoryExpense ? numericAmount : null;
         const totalAmount = isInventoryExpense
             ? numericAmount * numericQuantity
@@ -469,13 +836,42 @@ app.post('/api/expenses', async (req, res) => {
         const finalQuantity = isInventoryExpense ? numericQuantity : null;
         const createdAt = getBogotaDateTime();
 
-        // Inserta gasto en BD
-        const [result] = await db.execute(
-            `INSERT INTO gastos 
+        let inventoryProduct = null;
+
+        await connection.beginTransaction();
+
+        if (isInventoryExpense && productId) {
+            const [[productRow]] = await connection.execute(
+                `SELECT id, nombre, stock
+                 FROM inventario
+                 WHERE id = ?
+                 LIMIT 1`,
+                [productId]
+            );
+
+            if (!productRow) {
+                await connection.rollback();
+                return res.status(404).json({
+                    message: 'Producto de inventario no encontrado',
+                });
+            }
+
+            inventoryProduct = productRow;
+
+            await connection.execute(
+                `UPDATE inventario
+                 SET stock = stock + ?, costo = ?
+                 WHERE id = ?`,
+                [numericQuantity, numericAmount, productId]
+            );
+        }
+
+        const [result] = await connection.execute(
+            `INSERT INTO gastos
              (producto, descripcion, categoria, cantidad, valor_unitario, monto, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
             [
-                product || null,
+                inventoryProduct ? inventoryProduct.nombre : (product || null),
                 description,
                 category,
                 finalQuantity,
@@ -484,6 +880,12 @@ app.post('/api/expenses', async (req, res) => {
                 createdAt,
             ]
         );
+
+        await connection.commit();
+
+        if (inventoryProduct) {
+            await processStockNotificationsByProductId(productId);
+        }
 
         res.status(201).json({
             message: 'Gasto registrado correctamente',
@@ -494,8 +896,11 @@ app.post('/api/expenses', async (req, res) => {
         });
 
     } catch (err) {
+        await connection.rollback();
         console.error('ERROR REGISTRAR GASTO:', err);
         res.status(500).json({ message: err.message });
+    } finally {
+        connection.release();
     }
 });
 
@@ -668,6 +1073,8 @@ app.post('/api/products', async (req, res) => {
             ]
         );
 
+        await processStockNotificationsByProductId(id);
+
         res.status(201).json({
             message: 'Producto registrado correctamente',
             id,
@@ -740,6 +1147,8 @@ app.put('/api/products', async (req, res) => {
                 message: 'Producto no encontrado',
             });
         }
+
+        await processStockNotificationsByProductId(id);
 
         res.json({
             message: 'Producto actualizado correctamente',
@@ -872,11 +1281,57 @@ app.get('/api/dashboard/summary', async (req, res) => {
         const monthIncome = monthSales + monthCommission;
         const netProfit = monthIncome - monthExpenses;
 
+        const [stockAlertRows] = await db.execute(
+            `SELECT
+        id,
+        nombre,
+        stock,
+        stock_minimo,
+        CASE
+            WHEN stock <= 0 THEN 'agotado'
+            WHEN stock <= stock_minimo THEN 'critico'
+            ELSE 'normal'
+        END AS nivel
+     FROM inventario
+     HAVING nivel <> 'normal'
+     ORDER BY
+        CASE nivel
+            WHEN 'agotado' THEN 2
+            WHEN 'critico' THEN 1
+            ELSE 0
+        END DESC,
+        stock ASC`
+        );
+
+        const outProducts = stockAlertRows.filter((row) => row.nivel === 'agotado');
+        const warningProducts = stockAlertRows.filter((row) => row.nivel === 'critico' || row.nivel === 'bajo');
+
+        const dashboardAlerts = {
+            out: outProducts.length
+                ? {
+                    count: outProducts.length,
+                    names: outProducts.map((row) => row.nombre),
+                    summary: outProducts.map((row) => row.nombre).join(', '),
+                }
+                : null,
+            warning: warningProducts.length
+                ? {
+                    count: warningProducts.length,
+                    items: warningProducts.map((row) => ({
+                        name: row.nombre,
+                        stock: Number(row.stock),
+                        level: row.nivel,
+                    })),
+                    summary: warningProducts
+                        .map((row) => `${row.nombre} (${row.stock})`)
+                        .join(', '),
+                }
+                : null,
+        };
+
         res.json({
-            alert: {
-                count: 0,
-                product: '',
-            },
+            alerts: dashboardAlerts,
+
             cards: {
                 salesDay: dayIncome,
                 expensesDay,

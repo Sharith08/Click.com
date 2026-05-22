@@ -34,9 +34,9 @@ const DASHBOARD_CONFIG = {
 
 // Datos por defecto (si falla backend)
 const fallbackData = {
-    alert: {
-        count: 0,
-        product: "",
+    alerts: {
+        out: null,
+        warning: null,
     },
     cards: {
         salesDay: 0,
@@ -114,7 +114,7 @@ function renderDashboard(data) {
     currentDashboardData = data;
 
     // Renderiza alerta de stock
-    renderStockAlert(data.alert);
+    renderStockAlerts(data.alerts);
 
     // Renderiza tarjetas principales
     document.getElementById("sales-day").textContent = formatMoney(data.cards.salesDay);
@@ -128,18 +128,55 @@ function renderDashboard(data) {
 }
 
 // ALERTA DE STOCK
-function renderStockAlert(alert) {
-    const stockAlert = document.getElementById("stock-alert");
+function renderStockAlerts(alerts) {
+    const outAlert = document.getElementById("stock-alert-out");
+    const warningAlert = document.getElementById("stock-alert-warning");
 
-    // Si no hay alertas, se oculta
-    if (!alert || alert.count <= 0) {
-        stockAlert.hidden = true;
-        return;
+    if (outAlert) {
+        if (!alerts?.out || alerts.out.count <= 0) {
+            outAlert.hidden = true;
+        } else {
+            outAlert.hidden = false;
+
+            const outCount = Number(alerts.out.count) || 0;
+            const outTitle = document.getElementById("alert-out-count");
+            const outProduct = document.getElementById("alert-out-product");
+
+            if (outTitle) {
+                outTitle.textContent =
+                    outCount === 1
+                        ? "1 producto agotado"
+                        : `${outCount} productos agotados`;
+            }
+
+            if (outProduct) {
+                outProduct.textContent = alerts.out.summary || "";
+            }
+        }
     }
 
-    stockAlert.hidden = false;
-    document.getElementById("alert-count").textContent = alert.count;
-    document.getElementById("alert-product").textContent = alert.product;
+    if (warningAlert) {
+        if (!alerts?.warning || alerts.warning.count <= 0) {
+            warningAlert.hidden = true;
+        } else {
+            warningAlert.hidden = false;
+
+            const warningCount = Number(alerts.warning.count) || 0;
+            const warningTitle = document.getElementById("alert-warning-count");
+            const warningProduct = document.getElementById("alert-warning-product");
+
+            if (warningTitle) {
+                warningTitle.textContent =
+                    warningCount === 1
+                        ? "Stock bajo o crítico en 1 producto"
+                        : `Stock bajo o crítico en ${warningCount} productos`;
+            }
+
+            if (warningProduct) {
+                warningProduct.textContent = alerts.warning.summary || "";
+            }
+        }
+    }
 }
 
 // ESTADO DEL DASHBOARD

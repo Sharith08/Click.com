@@ -7,7 +7,7 @@ const API_BASE_URL =
 // Configuración general del módulo de notificaciones
 const CONFIG = {
   iconBasePath: "./icons/",
-
+  apiUrl: `${API_BASE_URL}/api/notifications/config`,
   icons: {
     logo: "logo.png",
     dashboard: "dashboard2.png",
@@ -19,10 +19,7 @@ const CONFIG = {
     notifications: "notificacion1.png",
     logout: "cerrar-sesion.png",
     save: "Guardar.png",
-  },
-
-  // Clave para guardar la configuración en el navegador
-  storageKey: "smartcontrol_notifications"
+  }
 };
 
 // Se ejecuta cuando carga toda la página
@@ -57,14 +54,14 @@ function setupNotificationsForm() {
 
   if (!form || !message) return;
 
-  form.addEventListener("submit", (e) => {
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
 
     const button = form.querySelector(".save-button");
-    const config = getFormData(); // Obtiene datos del formulario
+    const config = getFormData();
 
     if (!isValidConfig(config)) {
-      showMessage(message, "Activa al menos un canal y completa su dato.", true);
+      showMessage(message, "Activa al menos un canal, completa el dato y selecciona al menos una alerta.", true);
       return;
     }
 
@@ -72,12 +69,25 @@ function setupNotificationsForm() {
     showMessage(message, "Guardando configuración...", false);
 
     try {
-      // Guarda configuración en localStorage
-      localStorage.setItem(CONFIG.storageKey, JSON.stringify(config));
+      const response = await fetch(CONFIG.apiUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(config),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "No se pudo guardar la configuración");
+      }
+
       showSuccessModal();
       showMessage(message, "Configuración guardada correctamente.", false);
     } catch (err) {
-      showMessage(message, "Error al guardar configuración.", true);
+      showMessage(message, err.message || "Error al guardar configuración.", true);
     } finally {
       button.disabled = false;
     }
@@ -133,6 +143,10 @@ function isValidConfig(config) {
     return false;
   }
 
+  if (!config.outStock && !config.criticalStock && !config.lowStock) {
+    return false;
+  }
+
   if (config.email && !config.emailAddress) {
     return false;
   }
@@ -146,17 +160,21 @@ function isValidConfig(config) {
 
 /* CARGAR CONFIG GUARDADA */
 // Carga la configuración guardada en el navegador
-function loadSavedConfig() {
-  const saved = localStorage.getItem(CONFIG.storageKey);
-  if (!saved) {
-    updateChannelFields();
-    return;
-  }
-
+async function loadSavedConfig() {
   try {
-    const config = JSON.parse(saved);
+    const response = await fetch(CONFIG.apiUrl, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+      },
+    });
 
-    // Rellena el formulario con datos guardados
+    const config = await response.json();
+
+    if (!response.ok) {
+      throw new Error(config.message || "No se pudo cargar la configuración");
+    }
+
     document.getElementById("email").checked = config.email || false;
     document.getElementById("sms").checked = config.sms || false;
     document.getElementById("out-stock").checked = config.outStock || false;
@@ -174,6 +192,7 @@ function loadSavedConfig() {
     updateChannelFields();
   } catch (e) {
     console.error("Error cargando configuración", e);
+    updateChannelFields();
   }
 }
 

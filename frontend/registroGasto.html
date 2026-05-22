@@ -85,12 +85,17 @@
             <span>Producto del inventario (opcional)</span>
           </div>
 
-          <label class="field field--with-icon" for="product">
-            <span class="visually-hidden">Producto</span>
-            <img class="field__icon js-icon" data-icon="search" src="" alt="">
-            <input id="product" name="product" type="search"
-              placeholder="Buscar producto o gasto manual del inventario">
-          </label>
+          <div class="product-picker">
+            <label class="field field--with-icon" for="product">
+              <span class="visually-hidden">Producto</span>
+              <img class="field__icon js-icon" data-icon="search" src="" alt="">
+              <input id="product" name="product" type="search"
+                placeholder="Buscar producto o gasto manual del inventario" autocomplete="off">
+            </label>
+
+            <input id="product-id" name="productId" type="hidden">
+            <div class="product-suggestions" id="product-suggestions" hidden></div>
+          </div>
 
           <label class="field-group" for="description">
             <span>Descripción</span>

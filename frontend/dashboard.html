@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">  
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SmartControl | Dashboard</title>
 
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -80,12 +80,24 @@
 
         <!-- ALERTA DE STOCK -->
         <!-- Se muestra solo si hay productos con stock bajo -->
-        <section class="stock-alert" id="stock-alert" aria-label="Alerta de stock" hidden>
+        <section class="stock-alert stock-alert--danger" id="stock-alert-out" aria-label="Productos agotados" hidden>
           <div class="stock-alert__left">
             <img class="stock-alert__icon js-icon" data-icon="alert" src="" alt="">
             <p>
-              <strong>Stock bajo o crítico en <span id="alert-count">1</span> producto</strong>
-              <span id="alert-product">Regla (1)</span>
+              <strong id="alert-out-count">1 producto agotado</strong>
+              <span id="alert-out-product">Ajedrez</span>
+            </p>
+          </div>
+          <img class="stock-alert__right-icon js-icon" data-icon="boxAlert" src="" alt="">
+        </section>
+
+        <section class="stock-alert stock-alert--warning" id="stock-alert-warning" aria-label="Stock bajo o crítico"
+          hidden>
+          <div class="stock-alert__left">
+            <img class="stock-alert__icon js-icon" data-icon="alert" src="" alt="">
+            <p>
+              <strong id="alert-warning-count">Stock bajo o crítico en 1 producto</strong>
+              <span id="alert-warning-product">Cuaderno (1)</span>
             </p>
           </div>
           <img class="stock-alert__right-icon js-icon" data-icon="boxAlert" src="" alt="">

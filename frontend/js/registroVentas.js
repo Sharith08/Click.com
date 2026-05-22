@@ -8,6 +8,7 @@ const API_BASE_URL =
 const SALE_CONFIG = {
 
   iconBasePath: "./icons/",
+  productsApiUrl: `${API_BASE_URL}/api/products`,
 
   icons: {
     logo: "logo.png",
@@ -33,6 +34,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupLogout();
   setupMobileMenu();
   setupSaleForm();
+  setupInventoryProductSelector();
 });
 
 // CARGA DINÁMICA DE ÍCONOS
@@ -48,6 +50,182 @@ function applyIcons() {
       iconElement.style.visibility = "hidden";
     });
   });
+}
+
+let inventoryProductsCache = [];
+let selectedInventoryProduct = null;
+
+async function setupInventoryProductSelector() {
+  const productInput = document.getElementById("product");
+  const productIdInput = document.getElementById("product-id");
+  const suggestionsBox = document.getElementById("product-suggestions");
+  const saleTypeSelect = document.getElementById("sale-type");
+  const descriptionInput = document.getElementById("description");
+  const quantityInput = document.getElementById("quantity");
+  const amountInput = document.getElementById("amount");
+
+  if (
+    !productInput ||
+    !productIdInput ||
+    !suggestionsBox ||
+    !saleTypeSelect ||
+    !descriptionInput ||
+    !amountInput
+  ) {
+    return;
+  }
+
+  try {
+    const response = await fetch(SALE_CONFIG.productsApiUrl, {
+      headers: { Accept: "application/json" },
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "No se pudo cargar el inventario");
+    }
+
+    inventoryProductsCache = Array.isArray(data) ? data : [];
+  } catch (error) {
+    console.error("ERROR CARGAR PRODUCTOS INVENTARIO:", error);
+  }
+
+  function updateInventorySaleAmount() {
+    if (!selectedInventoryProduct) {
+      return;
+    }
+
+    const unitPrice = Number(selectedInventoryProduct.salePrice) || 0;
+    const quantityValue = String(quantityInput?.value || "").trim();
+    const quantity = quantityValue ? Number(quantityValue) : null;
+
+    if (quantity && Number.isInteger(quantity) && quantity > 0) {
+      amountInput.value = unitPrice * quantity;
+      return;
+    }
+
+    amountInput.value = unitPrice;
+  }
+
+  productInput.addEventListener("input", () => {
+    const query = productInput.value.trim().toLowerCase();
+
+    if (!query) {
+      selectedInventoryProduct = null;
+      productIdInput.value = "";
+      renderProductSuggestions([]);
+      return;
+    }
+
+    const filtered = inventoryProductsCache.filter((product) =>
+      product.name.toLowerCase().includes(query) ||
+      product.id.toLowerCase().includes(query) ||
+      product.category.toLowerCase().includes(query)
+    );
+
+    selectedInventoryProduct = null;
+    productIdInput.value = "";
+    renderProductSuggestions(filtered);
+  });
+
+  productInput.addEventListener("focus", () => {
+    const query = productInput.value.trim().toLowerCase();
+
+    const filtered = query
+      ? inventoryProductsCache.filter((product) =>
+        product.name.toLowerCase().includes(query) ||
+        product.id.toLowerCase().includes(query) ||
+        product.category.toLowerCase().includes(query)
+      )
+      : inventoryProductsCache.slice(0, 6);
+
+    renderProductSuggestions(filtered);
+  });
+
+  quantityInput?.addEventListener("input", () => {
+    if (!selectedInventoryProduct) return;
+    updateInventorySaleAmount();
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".product-picker")) {
+      suggestionsBox.hidden = true;
+    }
+  });
+
+  function renderProductSuggestions(products) {
+    if (!suggestionsBox) return;
+
+    const manualItem = `
+      <div class="product-suggestions__manual" data-manual-option="true">
+        Venta manual (sin producto)
+      </div>
+    `;
+
+    if (!products.length) {
+      suggestionsBox.innerHTML = `
+        ${manualItem}
+        <div class="product-suggestions__empty">No se encontraron productos del inventario.</div>
+      `;
+      suggestionsBox.hidden = false;
+    } else {
+      suggestionsBox.innerHTML = `
+        ${manualItem}
+        ${products.map((product) => `
+          <div class="product-suggestions__item" data-product-id="${escapeHtml(product.id)}">
+            <div class="product-suggestions__title">
+              <span class="product-suggestions__name">${escapeHtml(product.name)}</span>
+              <span class="product-suggestions__price">${formatCurrency(product.salePrice)}</span>
+            </div>
+            <div class="product-suggestions__meta">
+              <span>${escapeHtml(product.id)} • ${escapeHtml(product.category)}</span>
+              <span class="product-suggestions__stock">Stock: ${Number(product.stock)}</span>
+            </div>
+          </div>
+        `).join("")}
+      `;
+      suggestionsBox.hidden = false;
+    }
+
+    suggestionsBox.querySelector("[data-manual-option='true']")?.addEventListener("click", () => {
+      selectedInventoryProduct = null;
+      productIdInput.value = "";
+      productInput.value = "";
+      saleTypeSelect.value = "";
+      descriptionInput.value = "";
+      if (quantityInput) quantityInput.value = "";
+      amountInput.value = "";
+      suggestionsBox.hidden = true;
+    });
+
+    suggestionsBox.querySelectorAll("[data-product-id]").forEach((item) => {
+      item.addEventListener("click", () => {
+        const productId = item.dataset.productId;
+        const product = inventoryProductsCache.find((entry) => entry.id === productId);
+
+        if (!product) return;
+
+        selectedInventoryProduct = product;
+        productIdInput.value = product.id;
+        productInput.value = product.name;
+        saleTypeSelect.value = normalizeSaleTypeFromCategory(product.category);
+        descriptionInput.value = product.name;
+
+        updateInventorySaleAmount();
+        suggestionsBox.hidden = true;
+      });
+    });
+  }
+}
+
+function normalizeSaleTypeFromCategory(category) {
+  const normalized = String(category || "").trim().toLowerCase();
+
+  if (normalized === "papelería" || normalized === "papeleria") return "Papelería";
+  if (normalized === "comida") return "Comida";
+  if (normalized === "juguetería" || normalized === "jugueteria") return "Juguetería";
+  return "Otros";
 }
 
 // CONFIGURACIÓN DEL FORMULARIO
@@ -100,6 +278,7 @@ function getSaleData(form) {
   const quantityValue = String(formData.get("quantity") || "").trim();
 
   return {
+    productId: String(formData.get("productId") || "").trim(),
     product: String(formData.get("product") || "").trim(),
     saleType: String(formData.get("saleType") || "").trim(),
     description: String(formData.get("description") || "").trim(),
@@ -112,20 +291,21 @@ function getSaleData(form) {
 
 // VALIDACIÓN DE DATOS
 function isValidSale(sale) {
-
-  // Validación de campos obligatorios
   const hasValidRequiredFields =
     sale.saleType &&
     sale.description &&
     sale.amount > 0 &&
     sale.paymentMethod;
 
-    // Validación de cantidad
   const hasValidQuantity =
     sale.quantity === null ||
     (Number.isInteger(sale.quantity) && sale.quantity > 0);
 
-  return hasValidRequiredFields && hasValidQuantity;
+  if (sale.productId && sale.quantity === null) {
+    return false;
+  }
+
+  return Boolean(hasValidRequiredFields && hasValidQuantity);
 }
 
 // ENVÍO AL BACKEND
@@ -173,6 +353,24 @@ function showSuccessModal() {
   if (!modal) return;
 
   modal.hidden = false;
+}
+
+function formatCurrency(value) {
+  return new Intl.NumberFormat("es-CO", {
+    style: "currency",
+    currency: "COP",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(Number(value) || 0);
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 function setupMobileMenu() {
