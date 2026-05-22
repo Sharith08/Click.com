@@ -16,6 +16,14 @@ const { parsePhoneNumberFromString } = require('libphonenumber-js');
 
 const app = express();
 
+const VALIDATION_LIMITS = {
+    maxDescriptionLength: 100,
+    maxProductNameLength: 50,
+    maxQuantity: 1000,
+    maxStock: 10000,
+    maxMoney: 5000000,
+};
+
 const mailTransporter =
     process.env.SMTP_HOST &&
         process.env.SMTP_PORT &&
@@ -475,11 +483,6 @@ function normalizeNotificationPhone(phone) {
     return parsed.number;
 }
 
-function getLowStockOffset() {
-    const offset = Number(process.env.LOW_STOCK_OFFSET || 3);
-    return Number.isInteger(offset) && offset >= 1 ? offset : 3;
-}
-
 function getStockAlertLevel(stock, minStock) {
     const numericStock = Number(stock);
     const numericMinStock = Number(minStock);
@@ -663,7 +666,15 @@ app.post('/api/sales', async (req, res) => {
             paymentMethod
         } = req.body;
 
-        if (!saleType || !description || !amount || !paymentMethod) {
+        const normalizedDescription = String(description || '').trim().replace(/\s+/g, ' ');
+
+        if (normalizedDescription.length < 3 || normalizedDescription.length > VALIDATION_LIMITS.maxDescriptionLength) {
+            return res.status(400).json({
+                message: 'La descripción debe tener entre 3 y 100 caracteres',
+            });
+        }
+
+        if (!saleType || !normalizedDescription || amount === undefined || amount === null || amount === '' || !paymentMethod) {
             return res.status(400).json({
                 message: 'Tipo de venta, descripción, monto y medio de pago son obligatorios',
             });
@@ -681,12 +692,24 @@ app.post('/api/sales', async (req, res) => {
             });
         }
 
+        if (numericAmount > VALIDATION_LIMITS.maxMoney) {
+            return res.status(400).json({
+                message: 'El monto excede el límite permitido',
+            });
+        }
+
         if (
             numericQuantity !== null &&
             (!Number.isInteger(numericQuantity) || numericQuantity <= 0)
         ) {
             return res.status(400).json({
                 message: 'La cantidad debe ser un número entero mayor a 0',
+            });
+        }
+
+        if (numericQuantity !== null && numericQuantity > VALIDATION_LIMITS.maxQuantity) {
+            return res.status(400).json({
+                message: 'La cantidad excede el límite permitido',
             });
         }
 
@@ -741,7 +764,7 @@ app.post('/api/sales', async (req, res) => {
                 productId || null,
                 inventoryProduct ? inventoryProduct.nombre : (product || null),
                 saleType,
-                description,
+                normalizedDescription,
                 numericQuantity,
                 finalAmount,
                 paymentMethod,
@@ -792,14 +815,23 @@ app.post('/api/expenses', async (req, res) => {
             amount
         } = req.body;
 
-        if (!description || !category || !amount) {
+        const normalizedDescription = String(description || '').trim().replace(/\s+/g, ' ');
+
+        if (!normalizedDescription || !category || !amount) {
             return res.status(400).json({
                 message: 'Descripción, categoría y monto son obligatorios',
             });
         }
 
-        const normalizedCategory = category.trim().toLowerCase();
-        const isInventoryExpense = normalizedCategory === 'inventario';
+        if (normalizedDescription.length < 3 || normalizedDescription.length > VALIDATION_LIMITS.maxDescriptionLength) {
+            return res.status(400).json({
+                message: 'La descripción debe tener entre 3 y 100 caracteres',
+            });
+        }
+
+        const normalizedCategory = String(category || '').trim();
+        const normalizedCategoryKey = normalizedCategory.toLowerCase();
+        const isInventoryExpense = normalizedCategoryKey === 'inventario';
 
         const numericAmount = Number(amount);
         const numericQuantity =
@@ -810,6 +842,12 @@ app.post('/api/expenses', async (req, res) => {
         if (Number.isNaN(numericAmount) || numericAmount <= 0) {
             return res.status(400).json({
                 message: 'El monto debe ser mayor a 0',
+            });
+        }
+
+        if (numericAmount > VALIDATION_LIMITS.maxMoney) {
+            return res.status(400).json({
+                message: 'El monto excede el límite permitido',
             });
         }
 
@@ -825,6 +863,12 @@ app.post('/api/expenses', async (req, res) => {
         ) {
             return res.status(400).json({
                 message: 'La cantidad debe ser un número entero mayor a 0',
+            });
+        }
+
+        if (numericQuantity !== null && numericQuantity > VALIDATION_LIMITS.maxQuantity) {
+            return res.status(400).json({
+                message: 'La cantidad excede el límite permitido',
             });
         }
 
@@ -872,8 +916,8 @@ app.post('/api/expenses', async (req, res) => {
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
             [
                 inventoryProduct ? inventoryProduct.nombre : (product || null),
-                description,
-                category,
+                normalizedDescription,
+                normalizedCategory,
                 finalQuantity,
                 unitAmount,
                 totalAmount,
@@ -1014,9 +1058,17 @@ app.post('/api/products', async (req, res) => {
             minStock
         } = req.body;
 
-        if (!id || !name || !category || salePrice === undefined || cost === undefined || stock === undefined || minStock === undefined) {
+        const normalizedName = String(name || '').trim().replace(/\s+/g, ' ');
+
+        if (!id || !normalizedName || !category || salePrice === undefined || cost === undefined || stock === undefined || minStock === undefined) {
             return res.status(400).json({
                 message: 'Todos los campos son obligatorios',
+            });
+        }
+
+        if (normalizedName.length < 2 || normalizedName.length > VALIDATION_LIMITS.maxProductNameLength) {
+            return res.status(400).json({
+                message: 'El nombre del producto debe tener entre 2 y 50 caracteres',
             });
         }
 
@@ -1030,16 +1082,32 @@ app.post('/api/products', async (req, res) => {
             return res.status(400).json({ message: 'El precio de venta no es válido' });
         }
 
+        if (numericSalePrice > VALIDATION_LIMITS.maxMoney) {
+            return res.status(400).json({ message: 'El precio de venta excede el límite permitido' });
+        }
+
         if (Number.isNaN(numericCost) || numericCost < 0) {
             return res.status(400).json({ message: 'El costo no es válido' });
+        }
+
+        if (numericCost > VALIDATION_LIMITS.maxMoney) {
+            return res.status(400).json({ message: 'El costo excede el límite permitido' });
         }
 
         if (!Number.isInteger(numericStock) || numericStock < 0) {
             return res.status(400).json({ message: 'El stock debe ser un entero mayor o igual a 0' });
         }
 
+        if (numericStock > VALIDATION_LIMITS.maxStock) {
+            return res.status(400).json({ message: 'El stock excede el límite permitido' });
+        }
+
         if (!Number.isInteger(numericMinStock) || numericMinStock < 0) {
             return res.status(400).json({ message: 'El stock mínimo debe ser un entero mayor o igual a 0' });
+        }
+
+        if (numericMinStock > VALIDATION_LIMITS.maxStock) {
+            return res.status(400).json({ message: 'El stock mínimo excede el límite permitido' });
         }
 
         // Verifica que no exista el producto
@@ -1063,7 +1131,7 @@ app.post('/api/products', async (req, res) => {
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 id,
-                name,
+                normalizedName,
                 category,
                 numericSalePrice,
                 numericCost,
@@ -1098,9 +1166,17 @@ app.put('/api/products', async (req, res) => {
             minStock
         } = req.body;
 
-        if (!id || !name || !category || salePrice === undefined || cost === undefined || stock === undefined || minStock === undefined) {
+        const normalizedName = String(name || '').trim().replace(/\s+/g, ' ');
+
+        if (!id || !normalizedName || !category || salePrice === undefined || cost === undefined || stock === undefined || minStock === undefined) {
             return res.status(400).json({
                 message: 'Todos los campos son obligatorios',
+            });
+        }
+
+        if (normalizedName.length < 2 || normalizedName.length > VALIDATION_LIMITS.maxProductNameLength) {
+            return res.status(400).json({
+                message: 'El nombre del producto debe tener entre 2 y 50 caracteres',
             });
         }
 
@@ -1113,16 +1189,32 @@ app.put('/api/products', async (req, res) => {
             return res.status(400).json({ message: 'El precio de venta no es válido' });
         }
 
+        if (numericSalePrice > VALIDATION_LIMITS.maxMoney) {
+            return res.status(400).json({ message: 'El precio de venta excede el límite permitido' });
+        }
+
         if (Number.isNaN(numericCost) || numericCost < 0) {
             return res.status(400).json({ message: 'El costo no es válido' });
+        }
+
+        if (numericCost > VALIDATION_LIMITS.maxMoney) {
+            return res.status(400).json({ message: 'El costo excede el límite permitido' });
         }
 
         if (!Number.isInteger(numericStock) || numericStock < 0) {
             return res.status(400).json({ message: 'El stock debe ser un entero mayor o igual a 0' });
         }
 
+        if (numericStock > VALIDATION_LIMITS.maxStock) {
+            return res.status(400).json({ message: 'El stock excede el límite permitido' });
+        }
+
         if (!Number.isInteger(numericMinStock) || numericMinStock < 0) {
             return res.status(400).json({ message: 'El stock mínimo debe ser un entero mayor o igual a 0' });
+        }
+
+        if (numericMinStock > VALIDATION_LIMITS.maxStock) {
+            return res.status(400).json({ message: 'El stock mínimo excede el límite permitido' });
         }
 
         //Actualiza producto en BD
@@ -1131,7 +1223,7 @@ app.put('/api/products', async (req, res) => {
              SET nombre = ?, categoria = ?, precio_venta = ?, costo = ?, stock = ?, stock_minimo = ?
              WHERE id = ?`,
             [
-                name,
+                normalizedName,
                 category,
                 numericSalePrice,
                 numericCost,

@@ -28,6 +28,14 @@ const SALE_CONFIG = {
   apiUrl: `${API_BASE_URL}/api/sales`,
 };
 
+const SALE_LIMITS = {
+  maxDescriptionLength: 100,
+  maxQuantity: 1000,
+  maxMoney: 5000000,
+  suspiciousQuantity: 200,
+  suspiciousMoney: 1000000,
+};
+
 // INICIALIZACIÓN DEL SISTEMA
 document.addEventListener("DOMContentLoaded", () => {
   applyIcons();
@@ -242,9 +250,30 @@ function setupSaleForm() {
     // Obtiene los datos del formulario
     const sale = getSaleData(form);
 
-    if (!isValidSale(sale)) {
-      showMessage(message, "Completa todos los campos obligatorios.", true);
+    const validation = validateSale(sale);
+
+    if (!validation.valid) {
+      showMessage(message, validation.message, true);
       return;
+    }
+    if (sale.quantity !== null && sale.quantity > SALE_LIMITS.suspiciousQuantity) {
+      const confirmed = window.confirm(
+        `La cantidad ${sale.quantity} parece inusualmente alta. ¿Deseas continuar?`
+      );
+
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    if (sale.amount > SALE_LIMITS.suspiciousMoney) {
+      const confirmed = window.confirm(
+        `El monto ${formatCurrency(sale.amount)} parece inusualmente alto. ¿Deseas continuar?`
+      );
+
+      if (!confirmed) {
+        return;
+      }
     }
 
     // Bloquea el botón para evitar doble envío
@@ -263,7 +292,11 @@ function setupSaleForm() {
         window.location.href = "dashboard.html";
       }, 1300);
     } catch (error) {
-      showMessage(message, "No se pudo guardar la venta. Intenta nuevamente.", true);
+      showMessage(
+        message,
+        error.message || "No se pudo guardar la venta. Intenta nuevamente.",
+        true
+      );
     } finally {
       submitButton.disabled = false;
     }
@@ -274,38 +307,68 @@ function setupSaleForm() {
 function getSaleData(form) {
   const formData = new FormData(form);
 
-  // Obtiene la cantidad como string
-  const quantityValue = String(formData.get("quantity") || "").trim();
+  const quantityRaw = String(formData.get("quantity") || "").trim();
+  const amountRaw = String(formData.get("amount") || "").trim();
 
   return {
     productId: String(formData.get("productId") || "").trim(),
     product: String(formData.get("product") || "").trim(),
     saleType: String(formData.get("saleType") || "").trim(),
-    description: String(formData.get("description") || "").trim(),
-    quantity: quantityValue ? Number(quantityValue) : null,
-    amount: Number(formData.get("amount") || 0),
+    description: String(formData.get("description") || "").trim().replace(/\s+/g, " "),
+    quantityRaw,
+    amountRaw,
+    quantity: quantityRaw ? Number(quantityRaw) : null,
+    amount: amountRaw ? Number(amountRaw) : 0,
     paymentMethod: String(formData.get("paymentMethod") || "").trim(),
     createdAt: new Date().toISOString(),
   };
 }
 
 // VALIDACIÓN DE DATOS
-function isValidSale(sale) {
-  const hasValidRequiredFields =
-    sale.saleType &&
-    sale.description &&
-    sale.amount > 0 &&
-    sale.paymentMethod;
-
-  const hasValidQuantity =
-    sale.quantity === null ||
-    (Number.isInteger(sale.quantity) && sale.quantity > 0);
-
-  if (sale.productId && sale.quantity === null) {
-    return false;
+function validateSale(sale) {
+  if (!sale.saleType) {
+    return { valid: false, message: "Selecciona el tipo de venta." };
   }
 
-  return Boolean(hasValidRequiredFields && hasValidQuantity);
+  if (!sale.description || sale.description.length < 3) {
+    return { valid: false, message: "La descripción debe tener al menos 3 caracteres." };
+  }
+
+  if (sale.description.length > SALE_LIMITS.maxDescriptionLength) {
+    return { valid: false, message: "La descripción no puede superar 100 caracteres." };
+  }
+
+  if (!sale.amountRaw) {
+    return { valid: false, message: "Ingresa el monto de la venta." };
+  }
+
+  if (!Number.isFinite(sale.amount) || sale.amount <= 0) {
+    return { valid: false, message: "El monto debe ser un número mayor a 0." };
+  }
+
+  if (sale.amount > SALE_LIMITS.maxMoney) {
+    return { valid: false, message: "El monto excede el límite permitido." };
+  }
+
+  if (!sale.paymentMethod) {
+    return { valid: false, message: "Selecciona un medio de pago." };
+  }
+
+  if (sale.quantityRaw) {
+    if (!Number.isInteger(sale.quantity) || sale.quantity <= 0) {
+      return { valid: false, message: "La cantidad debe ser un número entero mayor a 0." };
+    }
+
+    if (sale.quantity > SALE_LIMITS.maxQuantity) {
+      return { valid: false, message: "La cantidad excede el límite permitido." };
+    }
+  }
+
+  if (sale.productId && sale.quantity === null) {
+    return { valid: false, message: "La cantidad es obligatoria para productos del inventario." };
+  }
+
+  return { valid: true };
 }
 
 // ENVÍO AL BACKEND

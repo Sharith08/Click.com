@@ -27,6 +27,14 @@ const EXPENSE_CONFIG = {
   apiUrl: `${API_BASE_URL}/api/expenses`,
 };
 
+const EXPENSE_LIMITS = {
+  maxDescriptionLength: 100,
+  maxQuantity: 1000,
+  maxMoney: 5000000,
+  suspiciousQuantity: 200,
+  suspiciousMoney: 1000000,
+};
+
 // INICIALIZACIÓN DE LA PÁGINA
 document.addEventListener("DOMContentLoaded", () => {
   applyIcons();
@@ -66,19 +74,31 @@ function setupExpenseForm() {
     // Obtiene los datos del formulario
     const expense = getExpenseData(form);
 
-    if (!isValidExpense(expense)) {
+    const validation = validateExpense(expense);
 
-      // Verifica si es gasto de inventario
-      const isInventoryExpense = expense.category.toLowerCase() === "inventario";
-
-      showMessage(
-        message,
-        isInventoryExpense
-          ? "Para inventario, ingresa cantidad y valor unitario."
-          : "Completa todos los campos obligatorios.",
-        true
-      );
+    if (!validation.valid) {
+      showMessage(message, validation.message, true);
       return;
+    }
+
+    if (expense.quantity !== null && expense.quantity > EXPENSE_LIMITS.suspiciousQuantity) {
+      const confirmed = window.confirm(
+        `La cantidad ${expense.quantity} parece inusualmente alta. ¿Deseas continuar?`
+      );
+
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    if (expense.amount > EXPENSE_LIMITS.suspiciousMoney) {
+      const confirmed = window.confirm(
+        `El valor ${formatCurrency(expense.amount)} parece inusualmente alto. ¿Deseas continuar?`
+      );
+
+      if (!confirmed) {
+        return;
+      }
     }
 
     // Desactiva el botón para evitar múltiples envíos
@@ -107,15 +127,18 @@ function setupExpenseForm() {
 // OBTENER DATOS DEL FORMULARIO
 function getExpenseData(form) {
   const formData = new FormData(form);
-  const quantityValue = String(formData.get("quantity") || "").trim();
+  const quantityRaw = String(formData.get("quantity") || "").trim();
+  const amountRaw = String(formData.get("amount") || "").trim();
 
   return {
     productId: String(formData.get("productId") || "").trim(),
     product: String(formData.get("product") || "").trim(),
-    description: String(formData.get("description") || "").trim(),
+    description: String(formData.get("description") || "").trim().replace(/\s+/g, " "),
     category: String(formData.get("category") || "").trim(),
-    quantity: quantityValue ? Number(quantityValue) : null,
-    amount: Number(formData.get("amount") || 0),
+    quantityRaw,
+    amountRaw,
+    quantity: quantityRaw ? Number(quantityRaw) : null,
+    amount: amountRaw ? Number(amountRaw) : 0,
   };
 }
 
@@ -245,30 +268,48 @@ async function setupInventoryProductSelector() {
 }
 
 // VALIDACIÓN DE DATOS
-function isValidExpense(expense) {
+function validateExpense(expense) {
   const isInventoryExpense = expense.category.toLowerCase() === "inventario";
 
-  // Campos obligatorios
-  const hasRequiredFields =
-    expense.description &&
-    expense.category &&
-    expense.amount > 0;
-
-  // Validación de cantidad
-  const hasValidQuantity =
-    expense.quantity === null ||
-    (Number.isInteger(expense.quantity) && expense.quantity > 0);
-
-  if (!hasRequiredFields || !hasValidQuantity) {
-    return false;
+  if (!expense.description || expense.description.length < 3) {
+    return { valid: false, message: "La descripción debe tener al menos 3 caracteres." };
   }
 
-  // Si es inventario, la cantidad es obligatoria
+  if (expense.description.length > EXPENSE_LIMITS.maxDescriptionLength) {
+    return { valid: false, message: "La descripción no puede superar 100 caracteres." };
+  }
+
+  if (!expense.category) {
+    return { valid: false, message: "Selecciona una categoría." };
+  }
+
+  if (!expense.amountRaw) {
+    return { valid: false, message: "Ingresa el monto o valor unitario." };
+  }
+
+  if (!Number.isFinite(expense.amount) || expense.amount <= 0) {
+    return { valid: false, message: "El monto debe ser un número mayor a 0." };
+  }
+
+  if (expense.amount > EXPENSE_LIMITS.maxMoney) {
+    return { valid: false, message: "El monto excede el límite permitido." };
+  }
+
+  if (expense.quantityRaw) {
+    if (!Number.isInteger(expense.quantity) || expense.quantity <= 0) {
+      return { valid: false, message: "La cantidad debe ser un número entero mayor a 0." };
+    }
+
+    if (expense.quantity > EXPENSE_LIMITS.maxQuantity) {
+      return { valid: false, message: "La cantidad excede el límite permitido." };
+    }
+  }
+
   if (isInventoryExpense && expense.quantity === null) {
-    return false;
+    return { valid: false, message: "La cantidad es obligatoria para gastos de inventario." };
   }
 
-  return true;
+  return { valid: true };
 }
 
 // GUARDAR GASTO EN EL BACKEND

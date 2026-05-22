@@ -29,6 +29,14 @@ const PRODUCT_CONFIG = {
     },
 };
 
+const PRODUCT_LIMITS = {
+    maxNameLength: 50,
+    maxMoney: 5000000,
+    maxStock: 10000,
+    suspiciousStock: 5000,
+    suspiciousMoney: 1000000,
+};
+
 // Se ejecuta al cargar la página
 document.addEventListener("DOMContentLoaded", () => {
     applyIcons();
@@ -71,9 +79,44 @@ function setupProductForm() {
         const product = getProductData(form);
 
         // Validación básica
-        if (!isValidProduct(product)) {
-            showMessage(message, "Completa todos los campos correctamente.", true);
+        const validation = validateProduct(product);
+
+        if (!validation.valid) {
+            showMessage(message, validation.message, true);
             return;
+        }
+
+        if (product.stock > PRODUCT_LIMITS.suspiciousStock) {
+            const confirmed = window.confirm(
+                `El stock ${product.stock} parece bastante alto. ¿Deseas continuar?`
+            );
+
+            if (!confirmed) {
+                return;
+            }
+        }
+
+        if (
+            product.salePrice > PRODUCT_LIMITS.suspiciousMoney ||
+            product.cost > PRODUCT_LIMITS.suspiciousMoney
+        ) {
+            const confirmed = window.confirm(
+                "El precio o el costo parecen inusualmente altos. ¿Deseas continuar?"
+            );
+
+            if (!confirmed) {
+                return;
+            }
+        }
+
+        if (product.minStock > product.stock) {
+            const confirmed = window.confirm(
+                "El stock mínimo es mayor que el stock actual. El producto quedará en alerta inmediata. ¿Deseas continuar?"
+            );
+
+            if (!confirmed) {
+                return;
+            }
         }
 
         submitButton.disabled = true;
@@ -145,35 +188,75 @@ async function fetchProducts() {
 // Obtiene datos del formulario
 function getProductData(form) {
     const formData = new FormData(form);
-
-    // Si existe ID, es edición
     const editingId = new URLSearchParams(window.location.search).get("id");
+
+    const salePriceRaw = String(formData.get("salePrice") || "").trim();
+    const costRaw = String(formData.get("cost") || "").trim();
+    const stockRaw = String(formData.get("stock") || "").trim();
+    const minStockRaw = String(formData.get("minStock") || "").trim();
 
     return {
         id: editingId || "",
-        name: String(formData.get("name") || "").trim(),
+        name: String(formData.get("name") || "").trim().replace(/\s+/g, " "),
         category: String(formData.get("category") || "").trim(),
-        salePrice: Number(formData.get("salePrice") || 0),
-        cost: Number(formData.get("cost") || 0),
-        stock: Number(formData.get("stock") || 0),
-        minStock: Number(formData.get("minStock") || 0),
+        salePriceRaw,
+        costRaw,
+        stockRaw,
+        minStockRaw,
+        salePrice: salePriceRaw ? Number(salePriceRaw) : NaN,
+        cost: costRaw ? Number(costRaw) : NaN,
+        stock: stockRaw ? Number(stockRaw) : NaN,
+        minStock: minStockRaw ? Number(minStockRaw) : NaN,
     };
 }
 
 // Valida que los datos sean correctos
-function isValidProduct(product) {
-    return (
-        product.name &&
-        product.category &&
-        Number.isFinite(product.salePrice) &&
-        product.salePrice >= 0 &&
-        Number.isFinite(product.cost) &&
-        product.cost >= 0 &&
-        Number.isInteger(product.stock) &&
-        product.stock >= 0 &&
-        Number.isInteger(product.minStock) &&
-        product.minStock >= 0
-    );
+function validateProduct(product) {
+    if (!product.name || product.name.length < 2) {
+        return { valid: false, message: "El nombre del producto debe tener al menos 2 caracteres." };
+    }
+
+    if (product.name.length > PRODUCT_LIMITS.maxNameLength) {
+        return { valid: false, message: "El nombre del producto no puede superar 50 caracteres." };
+    }
+
+    if (!product.category) {
+        return { valid: false, message: "Selecciona una categoría." };
+    }
+
+    if (!Number.isFinite(product.salePrice) || product.salePrice < 0) {
+        return { valid: false, message: "El precio de venta no es válido." };
+    }
+
+    if (product.salePrice > PRODUCT_LIMITS.maxMoney) {
+        return { valid: false, message: "El precio de venta excede el límite permitido." };
+    }
+
+    if (!Number.isFinite(product.cost) || product.cost < 0) {
+        return { valid: false, message: "El costo no es válido." };
+    }
+
+    if (product.cost > PRODUCT_LIMITS.maxMoney) {
+        return { valid: false, message: "El costo excede el límite permitido." };
+    }
+
+    if (!Number.isInteger(product.stock) || product.stock < 0) {
+        return { valid: false, message: "El stock debe ser un entero mayor o igual a 0." };
+    }
+
+    if (product.stock > PRODUCT_LIMITS.maxStock) {
+        return { valid: false, message: "El stock excede el límite permitido." };
+    }
+
+    if (!Number.isInteger(product.minStock) || product.minStock < 0) {
+        return { valid: false, message: "El stock mínimo debe ser un entero mayor o igual a 0." };
+    }
+
+    if (product.minStock > PRODUCT_LIMITS.maxStock) {
+        return { valid: false, message: "El stock mínimo excede el límite permitido." };
+    }
+
+    return { valid: true };
 }
 
 // Guarda producto (POST o PUT)
