@@ -489,6 +489,7 @@ function getStockAlertLevel(stock, minStock) {
 
     if (numericStock <= 0) return 'agotado';
     if (numericStock <= numericMinStock) return 'critico';
+    if (numericMinStock > 0 && numericStock <= numericMinStock * 2) return 'bajo';
     return 'normal';
 }
 
@@ -610,7 +611,10 @@ async function processStockNotificationsByProductId(productId) {
 
     await updateAlertState(productId, currentLevel);
 
-    if (currentLevel === 'normal') return;
+    if (currentLevel === 'normal') {
+        await updateAlertState(productId, currentLevel);
+        return;
+    }
 
     const currentSeverity = getAlertSeverity(currentLevel);
     const previousSeverity = getAlertSeverity(previousLevel);
@@ -648,7 +652,20 @@ async function processStockNotificationsByProductId(productId) {
         tasks.push(sendSmsAlert(config.telefono_destino, smsBody));
     }
 
-    await Promise.allSettled(tasks);
+    if (!tasks.length) {
+        console.warn('No hay canales configurados para enviar alerta de stock.');
+        return;
+    }
+
+    const results = await Promise.allSettled(tasks);
+
+    results.forEach((result) => {
+        if (result.status === 'rejected') {
+            console.error('ERROR ENVIAR ALERTA STOCK:', result.reason);
+        }
+    });
+
+    await updateAlertState(productId, currentLevel);
 }
 
 // REGISTRAR VENTA (Guarda ventas en la BD)
