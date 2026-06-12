@@ -561,12 +561,15 @@ async function sendEmailAlert(to, subject, html) {
         return;
     }
 
+    console.log('Enviando correo a:', to);
+
     await mailTransporter.sendMail({
         from: process.env.SMTP_FROM || process.env.SMTP_USER,
         to,
         subject,
         html,
     });
+    console.log('Correo enviado correctamente a:', to);
 }
 
 async function sendSmsAlert(to, body) {
