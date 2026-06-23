@@ -37,6 +37,9 @@ const mailTransporter =
                 user: process.env.SMTP_USER,
                 pass: process.env.SMTP_PASS,
             },
+            connectionTimeout: 15000,
+            greetingTimeout: 15000,
+            socketTimeout: 15000,
         })
         : null;
 
@@ -558,18 +561,27 @@ async function getNotificationConfig() {
 async function sendEmailAlert(to, subject, html) {
     if (!mailTransporter) {
         console.warn('SMTP no configurado. No se envió correo.');
-        return;
+        return false;
     }
 
     console.log('Enviando correo a:', to);
 
-    await mailTransporter.sendMail({
+    const info = await mailTransporter.sendMail({
         from: process.env.SMTP_FROM || process.env.SMTP_USER,
         to,
         subject,
         html,
     });
+
     console.log('Correo enviado correctamente a:', to);
+    console.log('Respuesta SMTP:', {
+        messageId: info.messageId,
+        accepted: info.accepted,
+        rejected: info.rejected,
+        response: info.response,
+    });
+
+    return true;
 }
 
 async function sendSmsAlert(to, body) {
@@ -612,8 +624,6 @@ async function processStockNotificationsByProductId(productId) {
 
     const previousLevel = stateRow?.nivel_actual || 'normal';
 
-    await updateAlertState(productId, currentLevel);
-
     if (currentLevel === 'normal') {
         await updateAlertState(productId, currentLevel);
         return;
@@ -623,16 +633,28 @@ async function processStockNotificationsByProductId(productId) {
     const previousSeverity = getAlertSeverity(previousLevel);
 
     if (currentSeverity <= previousSeverity) {
+        console.log('No se envía alerta porque el nivel no aumentó:', {
+            productId,
+            previousLevel,
+            currentLevel,
+        });
         return;
     }
 
     const config = await getNotificationConfig();
 
-    if (!config || !isAlertEnabled(config, currentLevel)) {
+    if (!config) {
+        console.warn('No hay configuración de notificaciones guardada.');
+        return;
+    }
+
+    if (!isAlertEnabled(config, currentLevel)) {
+        console.log('La alerta no está activada para este nivel:', currentLevel);
         return;
     }
 
     const subject = `${getAlertLabel(currentLevel)} - ${product.nombre}`;
+
     const html = `
         <div style="font-family: Arial, sans-serif; color: #1f2937;">
             <h2>${getAlertLabel(currentLevel)}</h2>
@@ -643,6 +665,7 @@ async function processStockNotificationsByProductId(productId) {
             <p><strong>Stock mínimo:</strong> ${product.stock_minimo}</p>
         </div>
     `;
+
     const smsBody = `${getAlertLabel(currentLevel)}: ${product.nombre} (${product.id}) tiene stock ${product.stock}.`;
 
     const tasks = [];
@@ -662,13 +685,19 @@ async function processStockNotificationsByProductId(productId) {
 
     const results = await Promise.allSettled(tasks);
 
+    const hasSuccessfulNotification = results.some(
+        (result) => result.status === 'fulfilled'
+    );
+
     results.forEach((result) => {
         if (result.status === 'rejected') {
             console.error('ERROR ENVIAR ALERTA STOCK:', result.reason);
         }
     });
 
-    await updateAlertState(productId, currentLevel);
+    if (hasSuccessfulNotification) {
+        await updateAlertState(productId, currentLevel);
+    }
 }
 
 // REGISTRAR VENTA (Guarda ventas en la BD)
