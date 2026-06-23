@@ -41,9 +41,8 @@ const mailTransporter =
                 pass: process.env.SMTP_PASS,
             },
             lookup: (hostname, options, callback) => {
-                return dns.lookup(hostname, { family: 4 }, callback);
+                dns.lookup(hostname, { family: 4 }, callback);
             },
-            family: 4,
             connectionTimeout: 15000,
             greetingTimeout: 15000,
             socketTimeout: 15000,
