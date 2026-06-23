@@ -4,6 +4,7 @@ const dns = require('dns');
 dns.setDefaultResultOrder('ipv4first');
 
 console.log("ESTE ES MI SERVER CORRECTO");
+console.log("DNS configurado para preferir IPv4");
 
 //Importación de módulos necesarios
 const path = require('path');
@@ -38,6 +39,9 @@ const mailTransporter =
             auth: {
                 user: process.env.SMTP_USER,
                 pass: process.env.SMTP_PASS,
+            },
+            lookup: (hostname, options, callback) => {
+                return dns.lookup(hostname, { family: 4 }, callback);
             },
             family: 4,
             connectionTimeout: 15000,
