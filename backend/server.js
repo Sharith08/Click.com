@@ -1,5 +1,7 @@
 //Carga variables de entorno desde el archivo .env
 require('dotenv').config();
+const dns = require('dns');
+dns.setDefaultResultOrder('ipv4first');
 
 console.log("ESTE ES MI SERVER CORRECTO");
 
@@ -37,6 +39,7 @@ const mailTransporter =
                 user: process.env.SMTP_USER,
                 pass: process.env.SMTP_PASS,
             },
+            family: 4,
             connectionTimeout: 15000,
             greetingTimeout: 15000,
             socketTimeout: 15000,
