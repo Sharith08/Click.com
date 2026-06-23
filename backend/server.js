@@ -832,14 +832,16 @@ app.post('/api/sales', async (req, res) => {
 
         await connection.commit();
 
-        if (inventoryProduct) {
-            await processStockNotificationsByProductId(productId);
-        }
-
         res.status(201).json({
             message: 'Venta registrada correctamente',
             id: result.insertId,
         });
+
+        if (inventoryProduct) {
+            processStockNotificationsByProductId(productId).catch((error) => {
+                console.error('ERROR PROCESAR NOTIFICACIÓN DE STOCK:', error);
+            });
+        }
 
     } catch (err) {
         await connection.rollback();
