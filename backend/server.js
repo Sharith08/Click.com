@@ -13,7 +13,6 @@ const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const admin = require('firebase-admin');
-const nodemailer = require('nodemailer');
 const isEmail = require('validator/lib/isEmail');
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
 
@@ -26,28 +25,6 @@ const VALIDATION_LIMITS = {
     maxStock: 10000,
     maxMoney: 5000000,
 };
-
-const mailTransporter =
-    process.env.SMTP_HOST &&
-        process.env.SMTP_PORT &&
-        process.env.SMTP_USER &&
-        process.env.SMTP_PASS
-        ? nodemailer.createTransport({
-            host: process.env.SMTP_HOST,
-            port: Number(process.env.SMTP_PORT),
-            secure: String(process.env.SMTP_SECURE).toLowerCase() === 'true',
-            auth: {
-                user: process.env.SMTP_USER,
-                pass: process.env.SMTP_PASS,
-            },
-            lookup: (hostname, options, callback) => {
-                dns.lookup(hostname, { family: 4 }, callback);
-            },
-            connectionTimeout: 15000,
-            greetingTimeout: 15000,
-            socketTimeout: 15000,
-        })
-        : null;
 
 if (
     process.env.FIREBASE_PROJECT_ID &&
@@ -565,29 +542,96 @@ async function getNotificationConfig() {
 }
 
 async function sendEmailAlert(to, subject, html) {
-    if (!mailTransporter) {
-        console.warn('SMTP no configurado. No se envió correo.');
+    const clientId = process.env.GMAIL_CLIENT_ID;
+    const clientSecret = process.env.GMAIL_CLIENT_SECRET;
+    const refreshToken = process.env.GMAIL_REFRESH_TOKEN;
+    const senderEmail = process.env.GMAIL_SENDER_EMAIL;
+    const senderName = process.env.GMAIL_SENDER_NAME || 'Papelería SmartControl';
+
+    if (!clientId || !clientSecret || !refreshToken || !senderEmail) {
+        console.warn('Gmail API no configurada. Faltan variables de entorno.');
         return false;
     }
 
-    console.log('Enviando correo a:', to);
+    console.log('Solicitando access token de Gmail API...');
 
-    const info = await mailTransporter.sendMail({
-        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+            client_id: clientId,
+            client_secret: clientSecret,
+            refresh_token: refreshToken,
+            grant_type: 'refresh_token',
+        }),
+    });
+
+    const tokenData = await tokenResponse.json();
+
+    if (!tokenResponse.ok) {
+        console.error('ERROR OBTENER TOKEN GMAIL:', tokenData);
+        throw new Error('No se pudo obtener token de Gmail API');
+    }
+
+    const accessToken = tokenData.access_token;
+
+    const rawMessage = createGmailRawMessage({
+        fromName: senderName,
+        fromEmail: senderEmail,
         to,
         subject,
         html,
     });
 
-    console.log('Correo enviado correctamente a:', to);
-    console.log('Respuesta SMTP:', {
-        messageId: info.messageId,
-        accepted: info.accepted,
-        rejected: info.rejected,
-        response: info.response,
+    console.log('Enviando correo por Gmail API a:', to);
+
+    const sendResponse = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+        method: 'POST',
+        headers: {
+            authorization: `Bearer ${accessToken}`,
+            'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+            raw: rawMessage,
+        }),
     });
 
+    const sendData = await sendResponse.json();
+
+    if (!sendResponse.ok) {
+        console.error('ERROR ENVIAR GMAIL API:', sendData);
+        throw new Error('Gmail API rechazó el envío del correo');
+    }
+
+    console.log('Correo enviado correctamente por Gmail API:', sendData);
     return true;
+}
+
+function createGmailRawMessage({ fromName, fromEmail, to, subject, html }) {
+    const encodedSubject = encodeMimeWord(subject);
+    const safeFromName = encodeMimeWord(fromName);
+
+    const message = [
+        `From: ${safeFromName} <${fromEmail}>`,
+        `To: ${to}`,
+        `Subject: ${encodedSubject}`,
+        'MIME-Version: 1.0',
+        'Content-Type: text/html; charset="UTF-8"',
+        '',
+        html,
+    ].join('\r\n');
+
+    return Buffer.from(message)
+        .toString('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+}
+
+function encodeMimeWord(value) {
+    return `=?UTF-8?B?${Buffer.from(String(value), 'utf8').toString('base64')}?=`;
 }
 
 async function sendSmsAlert(to, body) {
