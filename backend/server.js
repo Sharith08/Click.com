@@ -1068,9 +1068,25 @@ app.post('/api/corresponsal', async (req, res) => {
             });
         }
 
-        if (transactionType === 'Pago de servicios' && normalizedSpecification.length < 2) {
+        if (transactionType === 'Otros' && normalizedSpecification.length < 2) {
             return res.status(400).json({
-                message: 'La especificación es obligatoria para pagos de servicios',
+                message: 'La especificación es obligatoria cuando el tipo de transacción es Otros',
+            });
+        }
+
+        if (normalizedSpecification.length > 100) {
+            return res.status(400).json({
+                message: 'La especificación no puede superar 100 caracteres',
+            });
+        }
+
+        const needsSpecification =
+            transactionType === 'Pago de servicios' ||
+            transactionType === 'Otros';
+
+        if (needsSpecification && normalizedSpecification.length < 2) {
+            return res.status(400).json({
+                message: 'La especificación es obligatoria para este tipo de transacción',
             });
         }
 
@@ -1101,7 +1117,7 @@ app.post('/api/corresponsal', async (req, res) => {
         const createdAt = getBogotaDateTime();
 
         // Inserta transacción en BD
-        const [result] = await db.execute(
+                const [result] = await db.execute(
             `INSERT INTO corresponsal 
             (tipo_transaccion, entidad, especificacion, monto, comision_ganada, created_at)
             VALUES (?, ?, ?, ?, ?, ?)`,

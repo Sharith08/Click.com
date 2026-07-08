@@ -29,7 +29,6 @@ document.addEventListener("DOMContentLoaded", () => {
   applyIcons();
   setupLogout();
   setupMobileMenu();
-  setupSpecificationField();
   setupCorresponsalForm(); // formulario de transacciones
 });
 
@@ -48,28 +47,6 @@ function applyIcons() {
   });
 }
 
-function setupSpecificationField() {
-  const transactionType = document.getElementById("transaction-type");
-  const specificationField = document.getElementById("specification-field");
-  const specificationInput = document.getElementById("specification");
-
-  if (!transactionType || !specificationField || !specificationInput) return;
-
-  const updateSpecificationField = () => {
-    const needsSpecification = transactionType.value === "Pago de servicios";
-
-    specificationField.hidden = !needsSpecification;
-    specificationInput.required = needsSpecification;
-
-    if (!needsSpecification) {
-      specificationInput.value = "";
-    }
-  };
-
-  transactionType.addEventListener("change", updateSpecificationField);
-  updateSpecificationField();
-}
-
 // FORMULARIO CORRESPONSAL
 function setupCorresponsalForm() {
   const form = document.getElementById("corresponsal-form");
@@ -86,7 +63,7 @@ function setupCorresponsalForm() {
     const data = getCorresponsalData(form);
 
     if (!isValidData(data)) {
-      showMessage(message, "Completa tipo, entidad, especificación si aplica y monto.", true);
+      showMessage(message, "Completa tipo, entidad, monto y especificación si seleccionas Otros.", true);
       return;
     }
 
@@ -133,7 +110,7 @@ function isValidData(data) {
     return false;
   }
 
-  if (data.transactionType === "Pago de servicios" && data.specification.length < 2) {
+  if (data.transactionType === "Otros" && data.specification.length < 2) {
     return false;
   }
 

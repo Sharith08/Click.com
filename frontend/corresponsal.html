@@ -86,14 +86,19 @@
             <span>Tipo de transacción</span>
             <select id="transaction-type" name="transactionType" required>
               <option value="" disabled selected>Seleccionar tipo</option>
-              <option value="Servicios">Servicios(planes, Netflix)</option>
               <option value="Retiro">Retiro</option>
               <option value="Recarga">Recarga</option>
+              <option value="Admin">Admin</option>
               <option value="Ibal">Ibal</option>
               <option value="Celsia">Celsia</option>
               <option value="Rednova">Rednova</option>
               <option value="Alcanos">Alcanos</option>
-              <option value="Celsia Internet">Celsia</option>
+              <option value="Celsia Internet">Celsia Internet</option>
+              <option value="Ésika">Ésika</option>
+              <option value="Movistar">Movistar</option>
+              <option value="Claro">Claro</option>
+              <option value="Tigo">Tigo</option>
+              <option value="Pago de servicios">Pago de servicios</option>
               <option value="Pago de crédito">Pago de crédito</option>
               <option value="Otros">Otros</option>
             </select>
@@ -105,8 +110,8 @@
             <select id="entity" name="entity" required>
               <option value="" disabled selected>Seleccionar entidad</option>
               <option value="PTM">PTM</option>
-              <option value="Bancolombia">Bancolombia</option>
               <option value="Davivienda">Davivienda</option>
+              <option value="Bancolombia">Bancolombia</option>
               <option value="Nequi">Nequi</option>
               <option value="BBVA">BBVA</option>
               <option value="Banco de Bogotá">Banco de Bogotá</option>
@@ -116,10 +121,10 @@
             </select>
           </label>
 
-          <label class="field-group" for="specification" id="specification-field" hidden>
-            <span>Especificación</span>
+          <label class="field-group" for="specification">
+            <span>Especificación u observación</span>
             <input id="specification" name="specification" type="text" maxlength="100"
-              placeholder="Ej: Movistar, Ésika, Netflix">
+              placeholder="Ej: Paquete, Netflix, referencia o detalle del pago">
           </label>
 
           <label class="field-group" for="amount">
