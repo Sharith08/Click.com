@@ -30,6 +30,7 @@
         <button class="sidebar-close-button" type="button" aria-label="Cerrar menú">×</button>
       </div>
 
+
       <nav class="sidebar__nav">
         <a class="nav-item nav-item--active" href="dashboard.html" aria-current="page">
           <img class="nav-item__icon js-icon" data-icon="dashboard" src="" alt="">
@@ -159,11 +160,23 @@
             <canvas id="sales-type-chart" width="420" height="180" aria-label="Ventas por tipo este mes"></canvas>
           </div>
         </section>
+
         <section class="panel empty-state-panel" id="empty-dashboard">
           <p>No hay ventas registradas este mes. Comienza registrando tu primera venta.</p>
         </section>
+
+        <div class="report-actions">
+          <button class="report-button" id="download-month-report" type="button">
+            Descargar reporte del mes
+          </button>
+
+          <button class="report-button" id="download-year-report" type="button">
+            Descargar reporte del año
+          </button>
+        </div>
       </div>
     </section>
+
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"

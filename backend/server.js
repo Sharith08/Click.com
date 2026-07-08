@@ -12,6 +12,7 @@ const mysql = require('mysql2');
 const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
+const PDFDocument = require('pdfkit');
 const admin = require('firebase-admin');
 const isEmail = require('validator/lib/isEmail');
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
@@ -750,6 +751,44 @@ async function processStockNotificationsByProductId(productId) {
     }
 }
 
+function getReportDateRange({ year, month, startDate, endDate }) {
+    if (startDate && endDate) {
+        return {
+            start: `${startDate} 00:00:00`,
+            end: `${endDate} 23:59:59`,
+            label: `${startDate} a ${endDate}`,
+        };
+    }
+
+    const numericYear = Number(year);
+    const numericMonth = Number(month);
+
+    if (!numericYear || !numericMonth || numericMonth < 1 || numericMonth > 12) {
+        throw new Error('Debes indicar un año y un mes válidos');
+    }
+
+    const start = `${numericYear}-${String(numericMonth).padStart(2, '0')}-01 00:00:00`;
+    const nextMonth =
+        numericMonth === 12
+            ? `${numericYear + 1}-01-01 00:00:00`
+            : `${numericYear}-${String(numericMonth + 1).padStart(2, '0')}-01 00:00:00`;
+
+    return {
+        start,
+        end: nextMonth,
+        label: `${String(numericMonth).padStart(2, '0')}/${numericYear}`,
+    };
+}
+
+function formatMoney(value) {
+    return new Intl.NumberFormat('es-CO', {
+        style: 'currency',
+        currency: 'COP',
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+    }).format(Number(value) || 0);
+}
+
 // REGISTRAR VENTA (Guarda ventas en la BD)
 app.post('/api/sales', async (req, res) => {
     const connection = await db.getConnection();
@@ -1117,7 +1156,7 @@ app.post('/api/corresponsal', async (req, res) => {
         const createdAt = getBogotaDateTime();
 
         // Inserta transacción en BD
-                const [result] = await db.execute(
+        const [result] = await db.execute(
             `INSERT INTO corresponsal 
             (tipo_transaccion, entidad, especificacion, monto, comision_ganada, created_at)
             VALUES (?, ?, ?, ?, ?, ?)`,
@@ -1582,6 +1621,139 @@ app.get('/api/dashboard/summary', async (req, res) => {
 
 // Inicia SERVIDOR
 const PORT = process.env.PORT || 3000;
+
+app.get('/api/reports/pdf', async (req, res) => {
+    try {
+        const { year, month, startDate, endDate } = req.query;
+        const range = getReportDateRange({ year, month, startDate, endDate });
+
+        const dateCondition =
+            startDate && endDate
+                ? 'created_at BETWEEN ? AND ?'
+                : 'created_at >= ? AND created_at < ?';
+
+        const params = [range.start, range.end];
+
+        const [[salesSummary]] = await db.execute(
+            `SELECT
+                COUNT(*) AS count,
+                COALESCE(SUM(monto), 0) AS total
+             FROM ventas
+             WHERE ${dateCondition}`,
+            params
+        );
+
+        const [[expensesSummary]] = await db.execute(
+            `SELECT
+                COUNT(*) AS count,
+                COALESCE(SUM(monto), 0) AS total
+             FROM gastos
+             WHERE ${dateCondition}`,
+            params
+        );
+
+        const [[corresponsalSummary]] = await db.execute(
+            `SELECT
+                COUNT(*) AS count,
+                COALESCE(SUM(comision_ganada), 0) AS totalCommission,
+                COALESCE(SUM(monto), 0) AS movedAmount
+             FROM corresponsal
+             WHERE ${dateCondition}`,
+            params
+        );
+
+        const [salesByType] = await db.execute(
+            `SELECT tipo_venta AS name, COUNT(*) AS count, COALESCE(SUM(monto), 0) AS total
+             FROM ventas
+             WHERE ${dateCondition}
+             GROUP BY tipo_venta
+             ORDER BY total DESC`,
+            params
+        );
+
+        const [expensesByCategory] = await db.execute(
+            `SELECT categoria AS name, COUNT(*) AS count, COALESCE(SUM(monto), 0) AS total
+             FROM gastos
+             WHERE ${dateCondition}
+             GROUP BY categoria
+             ORDER BY total DESC`,
+            params
+        );
+
+        const [corresponsalByType] = await db.execute(
+            `SELECT tipo_transaccion AS name, COUNT(*) AS count, COALESCE(SUM(comision_ganada), 0) AS total
+             FROM corresponsal
+             WHERE ${dateCondition}
+             GROUP BY tipo_transaccion
+             ORDER BY total DESC`,
+            params
+        );
+
+        const totalSales = Number(salesSummary.total) || 0;
+        const totalExpenses = Number(expensesSummary.total) || 0;
+        const totalCommissions = Number(corresponsalSummary.totalCommission) || 0;
+        const totalIncome = totalSales + totalCommissions;
+        const netProfit = totalIncome - totalExpenses;
+
+        const doc = new PDFDocument({ margin: 50 });
+
+        const fileName = `reporte-smartcontrol-${range.label.replaceAll('/', '-')}.pdf`;
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+
+        doc.pipe(res);
+
+        doc.fontSize(20).text('Papelería SmartControl', { align: 'center' });
+        doc.moveDown(0.5);
+        doc.fontSize(16).text('Reporte financiero', { align: 'center' });
+        doc.moveDown();
+        doc.fontSize(11).text(`Periodo: ${range.label}`);
+        doc.text(`Generado: ${getBogotaDateTime()}`);
+        doc.moveDown();
+
+        doc.fontSize(14).text('Resumen general');
+        doc.moveDown(0.5);
+        doc.fontSize(11);
+        doc.text(`Total ventas: ${formatMoney(totalSales)}`);
+        doc.text(`Total gastos: ${formatMoney(totalExpenses)}`);
+        doc.text(`Comisiones corresponsal: ${formatMoney(totalCommissions)}`);
+        doc.text(`Ingresos totales: ${formatMoney(totalIncome)}`);
+        doc.text(`Ganancia neta estimada: ${formatMoney(netProfit)}`);
+        doc.moveDown();
+
+        doc.text(`Número de ventas: ${Number(salesSummary.count) || 0}`);
+        doc.text(`Número de gastos: ${Number(expensesSummary.count) || 0}`);
+        doc.text(`Transacciones corresponsal: ${Number(corresponsalSummary.count) || 0}`);
+        doc.text(`Dinero movido en corresponsal: ${formatMoney(corresponsalSummary.movedAmount)}`);
+        doc.moveDown();
+
+        addReportSection(doc, 'Ventas por tipo', salesByType);
+        addReportSection(doc, 'Gastos por categoría', expensesByCategory);
+        addReportSection(doc, 'Comisiones corresponsal por tipo', corresponsalByType);
+
+        doc.end();
+    } catch (err) {
+        console.error('ERROR GENERAR REPORTE PDF:', err);
+        res.status(500).json({ message: err.message || 'No se pudo generar el reporte' });
+    }
+});
+
+function addReportSection(doc, title, rows) {
+    doc.moveDown();
+    doc.fontSize(14).text(title);
+    doc.moveDown(0.5);
+    doc.fontSize(11);
+
+    if (!rows.length) {
+        doc.text('Sin registros en este periodo.');
+        return;
+    }
+
+    rows.forEach((row) => {
+        doc.text(`${row.name || 'Sin nombre'} | Registros: ${row.count} | Total: ${formatMoney(row.total)}`);
+    });
+}
 
 app.listen(PORT, () => {
     console.log(`Servidor corriendo en puerto ${PORT}`);

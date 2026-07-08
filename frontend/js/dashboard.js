@@ -64,6 +64,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     applyIcons();
     setupLogout();
     setupMobileMenu();
+    setupReportButtons();
 
     renderDashboard(fallbackData); // muestra datos vacíos inicialmente
 
@@ -440,6 +441,26 @@ function setupMobileMenu() {
         if (event.key === "Escape") {
             closeMenu();
         }
+    });
+}
+
+function setupReportButtons() {
+    const monthButton = document.getElementById("download-month-report");
+    const yearButton = document.getElementById("download-year-report");
+
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+
+    monthButton?.addEventListener("click", () => {
+        window.open(`${API_BASE_URL}/api/reports/pdf?year=${year}&month=${month}`, "_blank");
+    });
+
+    yearButton?.addEventListener("click", () => {
+        const startDate = `${year}-01-01`;
+        const endDate = `${year}-12-31`;
+
+        window.open(`${API_BASE_URL}/api/reports/pdf?startDate=${startDate}&endDate=${endDate}`, "_blank");
     });
 }
 
