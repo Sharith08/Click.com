@@ -1055,13 +1055,28 @@ app.post('/api/corresponsal', async (req, res) => {
         const {
             transactionType,
             entity,
+            specification,
             amount,
             commission
         } = req.body;
 
+        const normalizedSpecification = String(specification || '').trim().replace(/\s+/g, ' ');
+
         if (!transactionType || !entity || !amount) {
             return res.status(400).json({
                 message: 'Tipo de transacción, entidad y monto son obligatorios',
+            });
+        }
+
+        if (transactionType === 'Pago de servicios' && normalizedSpecification.length < 2) {
+            return res.status(400).json({
+                message: 'La especificación es obligatoria para pagos de servicios',
+            });
+        }
+
+        if (normalizedSpecification.length > 100) {
+            return res.status(400).json({
+                message: 'La especificación no puede superar 100 caracteres',
             });
         }
 
@@ -1088,11 +1103,12 @@ app.post('/api/corresponsal', async (req, res) => {
         // Inserta transacción en BD
         const [result] = await db.execute(
             `INSERT INTO corresponsal 
-            (tipo_transaccion, entidad, monto, comision_ganada, created_at)
-            VALUES (?, ?, ?, ?, ?)`,
+            (tipo_transaccion, entidad, especificacion, monto, comision_ganada, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)`,
             [
                 transactionType,
                 entity,
+                normalizedSpecification || null,
                 numericAmount,
                 numericCommission,
                 createdAt,

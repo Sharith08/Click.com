@@ -29,6 +29,7 @@ document.addEventListener("DOMContentLoaded", () => {
   applyIcons();
   setupLogout();
   setupMobileMenu();
+  setupSpecificationField();
   setupCorresponsalForm(); // formulario de transacciones
 });
 
@@ -47,6 +48,28 @@ function applyIcons() {
   });
 }
 
+function setupSpecificationField() {
+  const transactionType = document.getElementById("transaction-type");
+  const specificationField = document.getElementById("specification-field");
+  const specificationInput = document.getElementById("specification");
+
+  if (!transactionType || !specificationField || !specificationInput) return;
+
+  const updateSpecificationField = () => {
+    const needsSpecification = transactionType.value === "Pago de servicios";
+
+    specificationField.hidden = !needsSpecification;
+    specificationInput.required = needsSpecification;
+
+    if (!needsSpecification) {
+      specificationInput.value = "";
+    }
+  };
+
+  transactionType.addEventListener("change", updateSpecificationField);
+  updateSpecificationField();
+}
+
 // FORMULARIO CORRESPONSAL
 function setupCorresponsalForm() {
   const form = document.getElementById("corresponsal-form");
@@ -63,7 +86,7 @@ function setupCorresponsalForm() {
     const data = getCorresponsalData(form);
 
     if (!isValidData(data)) {
-      showMessage(message, "Completa tipo, entidad y monto.", true);
+      showMessage(message, "Completa tipo, entidad, especificación si aplica y monto.", true);
       return;
     }
 
@@ -98,6 +121,7 @@ function getCorresponsalData(form) {
   return {
     transactionType: String(formData.get("transactionType") || "").trim(),
     entity: String(formData.get("entity") || "").trim(),
+    specification: String(formData.get("specification") || "").trim().replace(/\s+/g, " "),
     amount: Number(formData.get("amount") || 0),
     commission: Number(formData.get("commission") || 0),
   };
@@ -105,7 +129,15 @@ function getCorresponsalData(form) {
 
 // Valida datos antes de enviar
 function isValidData(data) {
-  return data.transactionType && data.entity && data.amount > 0;
+  if (!data.transactionType || !data.entity || data.amount <= 0) {
+    return false;
+  }
+
+  if (data.transactionType === "Pago de servicios" && data.specification.length < 2) {
+    return false;
+  }
+
+  return true;
 }
 
 // PETICIÓN AL BACKEND
@@ -134,7 +166,7 @@ function showMessage(messageElement, text, isError) {
 
   messageElement.textContent = text;
   messageElement.classList.toggle
-  ("form-message--error", isError); // Cambia estilo si es error
+    ("form-message--error", isError); // Cambia estilo si es error
 }
 
 function showSuccessModal() {
