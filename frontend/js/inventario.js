@@ -70,7 +70,8 @@ async function renderInventory() {
       const matchesSearch =
         !searchValue ||
         product.name.toLowerCase().includes(searchValue) ||
-        product.id.toLowerCase().includes(searchValue);
+        product.id.toLowerCase().includes(searchValue) ||
+        String(product.supplier || "").toLowerCase().includes(searchValue);
 
       const matchesCategory = !categoryValue || product.category === categoryValue;
 
@@ -154,6 +155,7 @@ function createRowMarkup(product) {
       <td><span class="product-id">${formatIdForCell(product.id)}</span></td>
       <td>${escapeHtml(product.name)}</td>
       <td>${escapeHtml(product.category)}</td>
+      <td class="supplier-cell">${escapeHtml(product.supplier || "Sin proveedor")}</td>
       <td>${formatCurrency(product.salePrice)}</td>
       <td>${formatCurrency(product.cost)}</td>
       <td class="stock-cell"><strong>${stock}</strong> <span>/ ${minStock} min</span></td>

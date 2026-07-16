@@ -332,6 +332,13 @@ h1 {
   font-weight: 700;
 }
 
+.supplier-cell {
+  max-width: 150px;
+  color: #526178;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
 .stock-cell {
   white-space: nowrap;
 }
@@ -637,7 +644,7 @@ h1 {
   }
 
   .inventory-table {
-    min-width: 880px;
+    min-width: 1040px;
   }
 }
 

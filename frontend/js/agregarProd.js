@@ -154,6 +154,7 @@ async function loadProductIfEditing() {
         // Llena el formulario con datos existentes
         setValue("product-name", product.name);
         setValue("product-category", product.category);
+        setValue("supplier", product.supplier || "");
         setValue("sale-price", product.salePrice);
         setValue("cost", product.cost);
         setValue("stock", product.stock);
@@ -199,6 +200,7 @@ function getProductData(form) {
         id: editingId || "",
         name: String(formData.get("name") || "").trim().replace(/\s+/g, " "),
         category: String(formData.get("category") || "").trim(),
+        supplier: String(formData.get("supplier") || "").trim().replace(/\s+/g, " "),
         salePriceRaw,
         costRaw,
         stockRaw,
@@ -222,6 +224,10 @@ function validateProduct(product) {
 
     if (!product.category) {
         return { valid: false, message: "Selecciona una categoría." };
+    }
+
+    if (product.supplier && product.supplier.length > 100) {
+        return { valid: false, message: "El proveedor no puede superar 100 caracteres." };
     }
 
     if (!Number.isFinite(product.salePrice) || product.salePrice < 0) {

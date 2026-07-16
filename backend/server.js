@@ -654,7 +654,7 @@ async function updateAlertState(productId, level) {
 
 async function processStockNotificationsByProductId(productId) {
     const [[product]] = await db.execute(
-        `SELECT id, nombre, categoria, stock, stock_minimo
+        `SELECT id, nombre, categoria, proveedor, stock, stock_minimo
          FROM inventario
          WHERE id = ?
          LIMIT 1`,
@@ -712,6 +712,7 @@ async function processStockNotificationsByProductId(productId) {
             <p><strong>Producto:</strong> ${product.nombre}</p>
             <p><strong>ID:</strong> ${product.id}</p>
             <p><strong>Categoría:</strong> ${product.categoria}</p>
+            <p><strong>Proveedor:</strong> ${product.proveedor || 'No registrado'}</p>
             <p><strong>Stock actual:</strong> ${product.stock}</p>
             <p><strong>Stock mínimo:</strong> ${product.stock_minimo}</p>
         </div>
@@ -1189,6 +1190,7 @@ app.get('/api/products', async (req, res) => {
                 id,
                 nombre,
                 categoria,
+                proveedor,
                 precio_venta,
                 costo,
                 stock,
@@ -1204,6 +1206,7 @@ app.get('/api/products', async (req, res) => {
                 id: row.id,
                 name: row.nombre,
                 category: row.categoria,
+                supplier: row.proveedor || '',
                 salePrice: Number(row.precio_venta),
                 cost: Number(row.costo),
                 stock: Number(row.stock),
@@ -1224,6 +1227,7 @@ app.post('/api/products', async (req, res) => {
             id,
             name,
             category,
+            supplier,
             salePrice,
             cost,
             stock,
@@ -1231,6 +1235,8 @@ app.post('/api/products', async (req, res) => {
         } = req.body;
 
         const normalizedName = String(name || '').trim().replace(/\s+/g, ' ');
+
+        const normalizedSupplier = String(supplier || '').trim().replace(/\s+/g, ' ');
 
         if (!id || !normalizedName || !category || salePrice === undefined || cost === undefined || stock === undefined || minStock === undefined) {
             return res.status(400).json({
@@ -1241,6 +1247,12 @@ app.post('/api/products', async (req, res) => {
         if (normalizedName.length < 2 || normalizedName.length > VALIDATION_LIMITS.maxProductNameLength) {
             return res.status(400).json({
                 message: 'El nombre del producto debe tener entre 2 y 50 caracteres',
+            });
+        }
+
+        if (normalizedSupplier.length > 100) {
+            return res.status(400).json({
+                message: 'El proveedor no puede superar 100 caracteres',
             });
         }
 
@@ -1299,12 +1311,13 @@ app.post('/api/products', async (req, res) => {
 
         await db.execute(
             `INSERT INTO inventario
-             (id, nombre, categoria, precio_venta, costo, stock, stock_minimo, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+             (id, nombre, categoria, proveedor, precio_venta, costo, stock, stock_minimo, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 id,
                 normalizedName,
                 category,
+                normalizedSupplier || null,
                 numericSalePrice,
                 numericCost,
                 numericStock,
@@ -1332,6 +1345,7 @@ app.put('/api/products', async (req, res) => {
             id,
             name,
             category,
+            supplier,
             salePrice,
             cost,
             stock,
@@ -1339,6 +1353,8 @@ app.put('/api/products', async (req, res) => {
         } = req.body;
 
         const normalizedName = String(name || '').trim().replace(/\s+/g, ' ');
+
+        const normalizedSupplier = String(supplier || '').trim().replace(/\s+/g, ' ');
 
         if (!id || !normalizedName || !category || salePrice === undefined || cost === undefined || stock === undefined || minStock === undefined) {
             return res.status(400).json({
@@ -1349,6 +1365,12 @@ app.put('/api/products', async (req, res) => {
         if (normalizedName.length < 2 || normalizedName.length > VALIDATION_LIMITS.maxProductNameLength) {
             return res.status(400).json({
                 message: 'El nombre del producto debe tener entre 2 y 50 caracteres',
+            });
+        }
+
+        if (normalizedSupplier.length > 100) {
+            return res.status(400).json({
+                message: 'El proveedor no puede superar 100 caracteres',
             });
         }
 
@@ -1392,11 +1414,12 @@ app.put('/api/products', async (req, res) => {
         //Actualiza producto en BD
         const [result] = await db.execute(
             `UPDATE inventario
-             SET nombre = ?, categoria = ?, precio_venta = ?, costo = ?, stock = ?, stock_minimo = ?
+             SET nombre = ?, categoria = ?, proveedor = ?, precio_venta = ?, costo = ?, stock = ?, stock_minimo = ?
              WHERE id = ?`,
             [
                 normalizedName,
                 category,
+                normalizedSupplier || null,
                 numericSalePrice,
                 numericCost,
                 numericStock,
