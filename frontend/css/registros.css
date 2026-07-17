@@ -9,7 +9,9 @@
   --radius: 12px;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
 body {
   margin: 0;
@@ -27,18 +29,24 @@ body {
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--sidebar-width);
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: var(--sidebar-bg);
   color: #f5f8fc;
   display: flex;
   flex-direction: column;
   padding: 32px 30px 20px;
+  scrollbar-width: thin;
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 20px 42px;
+  margin: 0 20px 60px;
 }
 
 .brand__icon {
@@ -55,7 +63,7 @@ body {
 
 .sidebar__nav {
   display: grid;
-  gap: 14px;
+  gap: 18px;
 }
 
 .nav-item {
@@ -91,8 +99,8 @@ body {
 .logout-button {
   width: 100%;
   min-height: 55px;
-  margin-top: auto;
-  border: 1px solid rgba(255,255,255,.68);
+  margin-top: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.68);
   border-radius: var(--radius);
   background: transparent;
   color: #f7fbff;
@@ -102,6 +110,7 @@ body {
   gap: 11px;
   font-size: 18px;
   font-weight: 700;
+  flex-shrink: 0;
 }
 
 .logout-button__icon {
@@ -282,7 +291,7 @@ h1 {
 .edit-modal__backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(0,0,0,.45);
+  background: rgba(0, 0, 0, .45);
 }
 
 .edit-modal__card {
@@ -390,7 +399,7 @@ h1 {
     inset: 0;
     z-index: 950;
     display: block;
-    background: rgba(0,0,0,.42);
+    background: rgba(0, 0, 0, .42);
   }
 
   .sidebar-overlay[hidden] {
@@ -432,5 +441,24 @@ h1 {
   .tabs,
   .edit-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-height: 760px) {
+  .sidebar {
+    padding-top: 26px;
+    padding-bottom: 18px;
+  }
+
+  .brand {
+    margin-bottom: 42px;
+  }
+
+  .sidebar__nav {
+    gap: 16px;
+  }
+
+  .logout-button {
+    margin-top: 24px;
   }
 }

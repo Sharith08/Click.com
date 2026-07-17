@@ -49,11 +49,17 @@ body.menu-open {
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--sidebar-width);
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: var(--sidebar-bg);
   color: #f5f8fc;
   display: flex;
   flex-direction: column;
   padding: 32px 30px 20px;
+  scrollbar-width: thin;
 }
 
 .brand {
@@ -119,7 +125,7 @@ body.menu-open {
 .logout-button {
   width: 100%;
   min-height: 55px;
-  margin-top: auto;
+  margin-top: 28px;
   border: 1px solid rgba(255, 255, 255, 0.68);
   border-radius: var(--radius);
   background: transparent;
@@ -130,6 +136,7 @@ body.menu-open {
   gap: 11px;
   font-size: 18px;
   font-weight: 700;
+  flex-shrink: 0;
 }
 
 .logout-button:hover {
@@ -394,7 +401,7 @@ h1 {
   vertical-align: middle;
 }
 
-.action-button + .action-button {
+.action-button+.action-button {
   margin-left: 10px;
 }
 
@@ -453,8 +460,8 @@ h1 {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 28px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
 }
 
 .stat-card {
@@ -676,5 +683,24 @@ h1 {
   .stat-card {
     min-height: 96px;
     padding: 22px 20px;
+  }
+}
+
+@media (max-height: 760px) {
+  .sidebar {
+    padding-top: 26px;
+    padding-bottom: 18px;
+  }
+
+  .brand {
+    margin-bottom: 42px;
+  }
+
+  .sidebar__nav {
+    gap: 16px;
+  }
+
+  .logout-button {
+    margin-top: 24px;
   }
 }

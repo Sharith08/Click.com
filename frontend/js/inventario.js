@@ -186,18 +186,37 @@ function createRowMarkup(product) {
 function renderStats(products) {
   const totals = products.reduce(
     (accumulator, product) => {
-      const status = getStockStatus(Number(product.stock), Number(product.minStock)).key;
+      const stock = Number(product.stock) || 0;
+      const salePrice = Number(product.salePrice) || 0;
+      const cost = Number(product.cost) || 0;
+      const status = getStockStatus(stock, Number(product.minStock)).key;
+
       accumulator.total += 1;
       accumulator[status] += 1;
+      accumulator.saleValue += salePrice * stock;
+      accumulator.costValue += cost * stock;
+
       return accumulator;
     },
-    { total: 0, normal: 0, low: 0, out: 0 }
+    {
+      total: 0,
+      normal: 0,
+      low: 0,
+      out: 0,
+      saleValue: 0,
+      costValue: 0,
+    }
   );
+
+  const profitValue = totals.saleValue - totals.costValue;
 
   setText("total-products", totals.total);
   setText("stock-normal", totals.normal);
   setText("stock-low", totals.low);
   setText("stock-out", totals.out);
+  setText("inventory-sale-value", formatCurrency(totals.saleValue));
+  setText("inventory-cost-value", formatCurrency(totals.costValue));
+  setText("inventory-profit-value", formatCurrency(profitValue));
 }
 
 // Elimina producto en backend

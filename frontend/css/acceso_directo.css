@@ -1,13 +1,21 @@
 /* Variables globales del sistema (colores, tamaños, etc.) */
 :root {
-    --sidebar-width: 300px; /* ancho del menú lateral */
-    --sidebar-bg: #1E3A5F; /* color fondo sidebar */
-    --page-bg: #F0F5FA; /* fondo general */
-    --text-main: #1E3A5F; /* color principal de texto */
-    --text-dark: #202124; /* color texto oscuro */
-    --card-bg: #ffffff; /* fondo de tarjetas */
-    --shadow: 0 3px 4px rgba(38, 58, 89, 0.26); /* sombra base */
-    --radius: 12px; /* bordes redondeados */
+    --sidebar-width: 300px;
+    /* ancho del menú lateral */
+    --sidebar-bg: #1E3A5F;
+    /* color fondo sidebar */
+    --page-bg: #F0F5FA;
+    /* fondo general */
+    --text-main: #1E3A5F;
+    /* color principal de texto */
+    --text-dark: #202124;
+    /* color texto oscuro */
+    --card-bg: #ffffff;
+    /* fondo de tarjetas */
+    --shadow: 0 3px 4px rgba(38, 58, 89, 0.26);
+    /* sombra base */
+    --radius: 12px;
+    /* bordes redondeados */
 
     /* Tamaños de íconos */
     --brand-icon-size: 50px;
@@ -47,11 +55,17 @@ body {
     position: fixed;
     inset: 0 auto 0 0;
     width: var(--sidebar-width);
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
     background: var(--sidebar-bg);
     color: #f5f8fc;
     display: flex;
     flex-direction: column;
     padding: 32px 30px 20px;
+    scrollbar-width: thin;
 }
 
 /*Contenedor del logo*/
@@ -116,7 +130,7 @@ body {
 .logout-button {
     width: 100%;
     min-height: 55px;
-    margin-top: auto;
+    margin-top: 28px;
     border: 1px solid rgba(255, 255, 255, 0.68);
     border-radius: var(--radius);
     background: transparent;
@@ -127,6 +141,7 @@ body {
     gap: 11px;
     font-size: 18px;
     font-weight: 700;
+    flex-shrink: 0;
 }
 
 .logout-button:hover {
@@ -359,5 +374,24 @@ h1 {
 
     h1 {
         margin-bottom: 18px;
+    }
+}
+
+@media (max-height: 760px) {
+    .sidebar {
+        padding-top: 26px;
+        padding-bottom: 18px;
+    }
+
+    .brand {
+        margin-bottom: 42px;
+    }
+
+    .sidebar__nav {
+        gap: 16px;
+    }
+
+    .logout-button {
+        margin-top: 24px;
     }
 }
