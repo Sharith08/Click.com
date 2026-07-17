@@ -1053,9 +1053,10 @@ app.post('/api/expenses', async (req, res) => {
 
         const [result] = await connection.execute(
             `INSERT INTO gastos
-             (producto, descripcion, categoria, cantidad, valor_unitario, monto, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+             (producto_id, producto, descripcion, categoria, cantidad, valor_unitario, monto, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [
+                productId || null,
                 inventoryProduct ? inventoryProduct.nombre : (product || null),
                 normalizedDescription,
                 normalizedCategory,
@@ -1474,6 +1475,424 @@ app.delete('/api/products/:id', async (req, res) => {
     }
 });
 
+// REGISTROS: LISTAR
+app.get('/api/records/:type', async (req, res) => {
+    try {
+        const { type } = req.params;
+        const search = String(req.query.search || '').trim();
+        const from = String(req.query.from || '').trim();
+        const to = String(req.query.to || '').trim();
+
+        const conditions = [];
+        const params = [];
+
+        if (from) {
+            conditions.push('created_at >= ?');
+            params.push(`${from} 00:00:00`);
+        }
+
+        if (to) {
+            conditions.push('created_at <= ?');
+            params.push(`${to} 23:59:59`);
+        }
+
+        const baseWhere = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+
+        if (type === 'sales') {
+            const searchSql = search
+                ? `${baseWhere ? ' AND ' : 'WHERE'} (producto LIKE ? OR descripcion LIKE ? OR tipo_venta LIKE ? OR medio_pago LIKE ?)`
+                : '';
+
+            if (search) params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+
+            const [rows] = await db.execute(
+                `SELECT id, producto_id, producto, tipo_venta, descripcion, cantidad, monto, medio_pago, created_at
+                 FROM ventas
+                 ${baseWhere} ${searchSql}
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT 300`,
+                params
+            );
+
+            return res.json(rows.map(row => ({
+                id: row.id,
+                productId: row.producto_id,
+                product: row.producto || '',
+                saleType: row.tipo_venta,
+                description: row.descripcion,
+                quantity: row.cantidad,
+                amount: Number(row.monto),
+                paymentMethod: row.medio_pago,
+                createdAt: row.created_at,
+            })));
+        }
+
+        if (type === 'expenses') {
+            const searchSql = search
+                ? `${baseWhere ? ' AND ' : 'WHERE'} (producto LIKE ? OR descripcion LIKE ? OR categoria LIKE ?)`
+                : '';
+
+            if (search) params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+
+            const [rows] = await db.execute(
+                `SELECT id, producto_id, producto, descripcion, categoria, cantidad, valor_unitario, monto, created_at
+                 FROM gastos
+                 ${baseWhere} ${searchSql}
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT 300`,
+                params
+            );
+
+            return res.json(rows.map(row => ({
+                id: row.id,
+                productId: row.producto_id,
+                product: row.producto || '',
+                description: row.descripcion,
+                category: row.categoria,
+                quantity: row.cantidad,
+                unitAmount: row.valor_unitario === null ? null : Number(row.valor_unitario),
+                amount: Number(row.monto),
+                createdAt: row.created_at,
+            })));
+        }
+
+        if (type === 'corresponsal') {
+            const searchSql = search
+                ? `${baseWhere ? ' AND ' : 'WHERE'} (tipo_transaccion LIKE ? OR entidad LIKE ? OR especificacion LIKE ?)`
+                : '';
+
+            if (search) params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+
+            const [rows] = await db.execute(
+                `SELECT id, tipo_transaccion, entidad, especificacion, monto, comision_ganada, created_at
+                 FROM corresponsal
+                 ${baseWhere} ${searchSql}
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT 300`,
+                params
+            );
+
+            return res.json(rows.map(row => ({
+                id: row.id,
+                transactionType: row.tipo_transaccion,
+                entity: row.entidad,
+                specification: row.especificacion || '',
+                amount: Number(row.monto),
+                commission: Number(row.comision_ganada),
+                createdAt: row.created_at,
+            })));
+        }
+
+        res.status(400).json({ message: 'Tipo de registro no válido' });
+    } catch (err) {
+        console.error('ERROR LISTAR REGISTROS:', err);
+        res.status(500).json({ message: err.message });
+    }
+});
+
+// REGISTROS: EDITAR VENTA
+app.put('/api/records/sales/:id', async (req, res) => {
+    const connection = await db.getConnection();
+
+    try {
+        const { id } = req.params;
+        const { saleType, description, quantity, amount, paymentMethod } = req.body;
+
+        const normalizedDescription = String(description || '').trim().replace(/\s+/g, ' ');
+        const numericAmount = Number(amount);
+        const numericQuantity = quantity === null || quantity === undefined || quantity === '' ? null : Number(quantity);
+
+        if (!saleType || !normalizedDescription || !paymentMethod || Number.isNaN(numericAmount) || numericAmount <= 0) {
+            return res.status(400).json({ message: 'Completa tipo, descripción, monto y medio de pago' });
+        }
+
+        if (numericQuantity !== null && (!Number.isInteger(numericQuantity) || numericQuantity <= 0)) {
+            return res.status(400).json({ message: 'La cantidad debe ser un entero mayor a 0' });
+        }
+
+        await connection.beginTransaction();
+
+        const [[oldSale]] = await connection.execute(
+            `SELECT id, producto_id, cantidad FROM ventas WHERE id = ? LIMIT 1`,
+            [id]
+        );
+
+        if (!oldSale) {
+            await connection.rollback();
+            return res.status(404).json({ message: 'Venta no encontrada' });
+        }
+
+        if (oldSale.producto_id) {
+            if (numericQuantity === null) {
+                await connection.rollback();
+                return res.status(400).json({ message: 'La cantidad es obligatoria para ventas de inventario' });
+            }
+
+            const difference = numericQuantity - Number(oldSale.cantidad || 0);
+
+            if (difference > 0) {
+                const [[productRow]] = await connection.execute(
+                    `SELECT stock FROM inventario WHERE id = ? LIMIT 1`,
+                    [oldSale.producto_id]
+                );
+
+                if (!productRow || Number(productRow.stock) < difference) {
+                    await connection.rollback();
+                    return res.status(400).json({ message: 'Stock insuficiente para aumentar la venta' });
+                }
+            }
+
+            await connection.execute(
+                `UPDATE inventario SET stock = stock - ? WHERE id = ?`,
+                [difference, oldSale.producto_id]
+            );
+        }
+
+        await connection.execute(
+            `UPDATE ventas
+             SET tipo_venta = ?, descripcion = ?, cantidad = ?, monto = ?, medio_pago = ?
+             WHERE id = ?`,
+            [saleType, normalizedDescription, numericQuantity, numericAmount, paymentMethod, id]
+        );
+
+        await connection.commit();
+
+        if (oldSale.producto_id) {
+            processStockNotificationsByProductId(oldSale.producto_id).catch(console.error);
+        }
+
+        res.json({ message: 'Venta actualizada correctamente' });
+    } catch (err) {
+        await connection.rollback();
+        console.error('ERROR ACTUALIZAR VENTA:', err);
+        res.status(500).json({ message: err.message });
+    } finally {
+        connection.release();
+    }
+});
+
+// REGISTROS: ELIMINAR VENTA
+app.delete('/api/records/sales/:id', async (req, res) => {
+    const connection = await db.getConnection();
+
+    try {
+        const { id } = req.params;
+
+        await connection.beginTransaction();
+
+        const [[sale]] = await connection.execute(
+            `SELECT producto_id, cantidad FROM ventas WHERE id = ? LIMIT 1`,
+            [id]
+        );
+
+        if (!sale) {
+            await connection.rollback();
+            return res.status(404).json({ message: 'Venta no encontrada' });
+        }
+
+        if (sale.producto_id && sale.cantidad) {
+            await connection.execute(
+                `UPDATE inventario SET stock = stock + ? WHERE id = ?`,
+                [Number(sale.cantidad), sale.producto_id]
+            );
+        }
+
+        await connection.execute(`DELETE FROM ventas WHERE id = ?`, [id]);
+        await connection.commit();
+
+        if (sale.producto_id) {
+            processStockNotificationsByProductId(sale.producto_id).catch(console.error);
+        }
+
+        res.json({ message: 'Venta eliminada correctamente' });
+    } catch (err) {
+        await connection.rollback();
+        console.error('ERROR ELIMINAR VENTA:', err);
+        res.status(500).json({ message: err.message });
+    } finally {
+        connection.release();
+    }
+});
+
+// REGISTROS: EDITAR GASTO
+app.put('/api/records/expenses/:id', async (req, res) => {
+    const connection = await db.getConnection();
+
+    try {
+        const { id } = req.params;
+        const { description, category, quantity, amount } = req.body;
+
+        const normalizedDescription = String(description || '').trim().replace(/\s+/g, ' ');
+        const normalizedCategory = String(category || '').trim();
+        const numericAmount = Number(amount);
+        const numericQuantity = quantity === null || quantity === undefined || quantity === '' ? null : Number(quantity);
+        const isInventoryExpense = normalizedCategory.toLowerCase() === 'inventario';
+
+        if (!normalizedDescription || !normalizedCategory || Number.isNaN(numericAmount) || numericAmount <= 0) {
+            return res.status(400).json({ message: 'Completa descripción, categoría y monto' });
+        }
+
+        if (isInventoryExpense && numericQuantity === null) {
+            return res.status(400).json({ message: 'La cantidad es obligatoria para gastos de inventario' });
+        }
+
+        if (numericQuantity !== null && (!Number.isInteger(numericQuantity) || numericQuantity <= 0)) {
+            return res.status(400).json({ message: 'La cantidad debe ser un entero mayor a 0' });
+        }
+
+        await connection.beginTransaction();
+
+        const [[oldExpense]] = await connection.execute(
+            `SELECT producto_id, categoria, cantidad FROM gastos WHERE id = ? LIMIT 1`,
+            [id]
+        );
+
+        if (!oldExpense) {
+            await connection.rollback();
+            return res.status(404).json({ message: 'Gasto no encontrado' });
+        }
+
+        const oldWasInventory = String(oldExpense.categoria || '').toLowerCase() === 'inventario';
+        const hasInventoryProduct = oldExpense.producto_id;
+
+        if (hasInventoryProduct && oldWasInventory) {
+            const oldQuantity = Number(oldExpense.cantidad || 0);
+            const newQuantity = isInventoryExpense ? Number(numericQuantity || 0) : 0;
+            const difference = newQuantity - oldQuantity;
+
+            await connection.execute(
+                `UPDATE inventario SET stock = stock + ? WHERE id = ?`,
+                [difference, oldExpense.producto_id]
+            );
+        }
+
+        const totalAmount = isInventoryExpense ? numericAmount * numericQuantity : numericAmount;
+        const unitAmount = isInventoryExpense ? numericAmount : null;
+        const finalQuantity = isInventoryExpense ? numericQuantity : null;
+
+        await connection.execute(
+            `UPDATE gastos
+             SET descripcion = ?, categoria = ?, cantidad = ?, valor_unitario = ?, monto = ?
+             WHERE id = ?`,
+            [normalizedDescription, normalizedCategory, finalQuantity, unitAmount, totalAmount, id]
+        );
+
+        await connection.commit();
+
+        if (hasInventoryProduct) {
+            processStockNotificationsByProductId(oldExpense.producto_id).catch(console.error);
+        }
+
+        res.json({ message: 'Gasto actualizado correctamente' });
+    } catch (err) {
+        await connection.rollback();
+        console.error('ERROR ACTUALIZAR GASTO:', err);
+        res.status(500).json({ message: err.message });
+    } finally {
+        connection.release();
+    }
+});
+
+// REGISTROS: ELIMINAR GASTO
+app.delete('/api/records/expenses/:id', async (req, res) => {
+    const connection = await db.getConnection();
+
+    try {
+        const { id } = req.params;
+
+        await connection.beginTransaction();
+
+        const [[expense]] = await connection.execute(
+            `SELECT producto_id, categoria, cantidad FROM gastos WHERE id = ? LIMIT 1`,
+            [id]
+        );
+
+        if (!expense) {
+            await connection.rollback();
+            return res.status(404).json({ message: 'Gasto no encontrado' });
+        }
+
+        if (expense.producto_id && String(expense.categoria || '').toLowerCase() === 'inventario' && expense.cantidad) {
+            await connection.execute(
+                `UPDATE inventario SET stock = stock - ? WHERE id = ?`,
+                [Number(expense.cantidad), expense.producto_id]
+            );
+        }
+
+        await connection.execute(`DELETE FROM gastos WHERE id = ?`, [id]);
+        await connection.commit();
+
+        if (expense.producto_id) {
+            processStockNotificationsByProductId(expense.producto_id).catch(console.error);
+        }
+
+        res.json({ message: 'Gasto eliminado correctamente' });
+    } catch (err) {
+        await connection.rollback();
+        console.error('ERROR ELIMINAR GASTO:', err);
+        res.status(500).json({ message: err.message });
+    } finally {
+        connection.release();
+    }
+});
+
+// REGISTROS: EDITAR CORRESPONSAL
+app.put('/api/records/corresponsal/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { transactionType, entity, specification, amount, commission } = req.body;
+
+        const normalizedSpecification = String(specification || '').trim().replace(/\s+/g, ' ');
+        const numericAmount = Number(amount);
+        const numericCommission = commission === null || commission === undefined || commission === '' ? 0 : Number(commission);
+
+        if (!transactionType || !entity || Number.isNaN(numericAmount) || numericAmount <= 0) {
+            return res.status(400).json({ message: 'Completa tipo, entidad y monto' });
+        }
+
+        if (transactionType === 'Otros' && normalizedSpecification.length < 2) {
+            return res.status(400).json({ message: 'La especificación es obligatoria para Otros' });
+        }
+
+        if (Number.isNaN(numericCommission) || numericCommission < 0) {
+            return res.status(400).json({ message: 'La comisión no puede ser negativa' });
+        }
+
+        const [result] = await db.execute(
+            `UPDATE corresponsal
+             SET tipo_transaccion = ?, entidad = ?, especificacion = ?, monto = ?, comision_ganada = ?
+             WHERE id = ?`,
+            [transactionType, entity, normalizedSpecification || null, numericAmount, numericCommission, id]
+        );
+
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ message: 'Transacción no encontrada' });
+        }
+
+        res.json({ message: 'Transacción actualizada correctamente' });
+    } catch (err) {
+        console.error('ERROR ACTUALIZAR CORRESPONSAL:', err);
+        res.status(500).json({ message: err.message });
+    }
+});
+
+// REGISTROS: ELIMINAR CORRESPONSAL
+app.delete('/api/records/corresponsal/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        const [result] = await db.execute(`DELETE FROM corresponsal WHERE id = ?`, [id]);
+
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ message: 'Transacción no encontrada' });
+        }
+
+        res.json({ message: 'Transacción eliminada correctamente' });
+    } catch (err) {
+        console.error('ERROR ELIMINAR CORRESPONSAL:', err);
+        res.status(500).json({ message: err.message });
+    }
+});
 
 // RESUMEN DASHBOARD
 app.get('/api/dashboard/summary', async (req, res) => {

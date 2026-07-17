@@ -15,6 +15,7 @@ const CORRESPONSAL_CONFIG = {
     expense: "factura2.png",
     inventory: "Inventario2.png",
     corresponsal: "corresponsal1.png",
+    records: "factura2.png",
     shortcuts: "acceso-directo2.png",
     notifications: "notificacion2.png",
     logout: "cerrar-sesion.png",

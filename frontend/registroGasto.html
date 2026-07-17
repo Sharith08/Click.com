@@ -56,10 +56,17 @@
           <img class="nav-item__icon js-icon" data-icon="corresponsal" src="" alt="">
           <span>Corresponsal</span>
         </a>
+
+        <a class="nav-item" href="registros.html">
+          <img class="nav-item__icon js-icon" data-icon="records" src="" alt="">
+          <span>Registros</span>
+        </a>
+
         <a class="nav-item" href="acceso_directo.html">
           <img class="nav-item__icon js-icon" data-icon="shortcuts" src="" alt="">
           <span>Accesos Directos</span>
         </a>
+        
         <a class="nav-item" href="notificaciones.html">
           <img class="nav-item__icon js-icon" data-icon="notifications" src="" alt="">
           <span>Notificaciones</span>
@@ -99,7 +106,8 @@
 
           <label class="field-group" for="description">
             <span>Descripción</span>
-            <input id="description" name="description" type="text" minlength="3" maxlength="100" placeholder="Ej: Compra de cuadernos" required>
+            <input id="description" name="description" type="text" minlength="3" maxlength="100"
+              placeholder="Ej: Compra de cuadernos" required>
           </label>
 
           <label class="field-group" for="category">
@@ -124,7 +132,7 @@
           <label class="field-group" for="amount">
             <span>Monto o valor unitario</span>
             <input id="amount" name="amount" type="number" min="1" max="5000000" step="1" placeholder="0" required>
-              Si la categoría es Inventario, este valor se multiplicará por la cantidad.
+            Si la categoría es Inventario, este valor se multiplicará por la cantidad.
             </small>
           </label>
 
